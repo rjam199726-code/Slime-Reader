@@ -9,6 +9,7 @@ on:
       - .github/workflows/blank.yml
       - app/src/main/java/com/slime/reader/MainActivity.kt
       - app/src/main/java/com/slime/reader/EpubReader.kt
+      - app/src/main/java/com/slime/reader/LibraryDatabase.kt
       - app/src/main/res/drawable/ic_slime_reader_foreground.xml
       - app/src/main/res/drawable/ic_slime_reader_background.xml
   workflow_dispatch:
@@ -41,10 +42,10 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Verify this is the expected Alpha 1.5 source
+      - name: Verify this is the expected Alpha 1.6 source
         run: |
-          grep -Eq 'versionCode = 15' app/build.gradle.kts
-          grep -Eq 'versionName = "1.5.0-alpha"' app/build.gradle.kts
+          grep -Eq 'versionCode = 16' app/build.gradle.kts
+          grep -Eq 'versionName = "1.6.0-alpha"' app/build.gradle.kts
           grep -q 'Reading statistics' app/src/main/java/com/slime/reader/MainActivity.kt
           echo "Building Slime Reader 1.5.0-alpha from $(git rev-parse HEAD)"
 
