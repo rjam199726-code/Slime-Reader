@@ -1,17 +1,6 @@
 name: Build Slime Reader APK
 
 on:
-  # A one-time automatic build when this workflow is repaired. The path filter
-  # prevents ordinary source commits from consuming Actions minutes.
-  push:
-    branches: [main]
-    paths:
-      - .github/workflows/blank.yml
-      - app/src/main/java/com/slime/reader/MainActivity.kt
-      - app/src/main/java/com/slime/reader/EpubReader.kt
-      - app/src/main/java/com/slime/reader/LibraryDatabase.kt
-      - app/src/main/res/drawable/ic_slime_reader_foreground.xml
-      - app/src/main/res/drawable/ic_slime_reader_background.xml
   workflow_dispatch:
 
 permissions:
