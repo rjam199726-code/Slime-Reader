@@ -233,7 +233,7 @@ fun EpubReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
                 }
                 val navigatorFactory = EpubNavigatorFactory(
                     publication = publication,
-                    configuration = EpubNavigatorFactory.Configuration(defaults = EpubDefaults(scroll = false))
+                    configuration = EpubNavigatorFactory.Configuration(defaults = EpubDefaults())
                 )
                 val selectionCallback = remember(book.id) {
                     object : ActionMode.Callback {
