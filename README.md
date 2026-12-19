@@ -2,6 +2,20 @@
 
 An Android-first, local-first ebook reader project.
 
+## Alpha 1.2 status
+
+Alpha 1.2 expands the library experience:
+- EPUB cover artwork is extracted from EPUB package metadata when available
+- PDF books use a generated first-page cover preview
+- Folder import recursively discovers EPUB, PDF and TXT files in selected folders and subfolders
+- Duplicate document URIs are skipped
+- Library entries can edit title, author, series, genre and publisher
+- Book metadata is stored locally in SQLite and survives app restarts
+- Android status and navigation bar insets are applied to the main app surface
+- Custom pink slime-with-book adaptive launcher icon
+
+These additions have not yet been compiled or device-tested. Folder scanning and cover extraction currently run during import and should be performance-tested with large libraries.
+
 ## Alpha 1.1 status
 
 Alpha 1.1 brings customizable reading appearance to EPUB books using Readium's EPUB preference API:
@@ -83,4 +97,4 @@ The project currently uses Android Gradle Plugin 8.7.3 and Kotlin 2.0.21. Readiu
 
 App name: Slime Reader  
 Application ID: `com.slime.reader`  
-Version: `1.1.0-alpha`
+Version: `1.2.0-alpha`
