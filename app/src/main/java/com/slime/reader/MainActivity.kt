@@ -175,7 +175,7 @@ fun SlimeReaderApp() {
                 confirmButton = {
                     TextButton(onClick = {
                         bookToRemove?.let { database.removeBook(it.id) }
-                        books = database.getBooks().map { row -> Book(row.id, row.name, Uri.parse(row.uri), row.format, row.coverUri) }
+                        books = database.getBooks().map { row -> Book(row.id, row.name, Uri.parse(row.uri), row.format, row.coverUri, row.author, row.series, row.genre, row.publisher) }
                         selected = null
                         bookToRemove = null
                     }) { Text("Remove") }
