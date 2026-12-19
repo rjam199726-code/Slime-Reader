@@ -71,7 +71,7 @@ jobs:
           sha256sum "$APK" | tee app/build/outputs/apk/debug/app-debug.apk.sha256
           {
             echo "Slime Reader version: 1.11.0-alpha"
-            echo "Version code: 20"
+            echo "Version code: 21"
             echo "Source commit: $(git rev-parse HEAD)"
             echo "APK SHA-256:"
             sha256sum "$APK"
