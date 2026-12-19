@@ -7,32 +7,44 @@ import android.database.sqlite.SQLiteOpenHelper
 
 data class BookRecord(val id: Long, val name: String, val uri: String, val format: String)
 
-class LibraryDatabase(context: Context) : SQLiteOpenHelper(context.applicationContext, "slime_reader.db", null, 1) {
+class LibraryDatabase(context: Context) : SQLiteOpenHelper(context.applicationContext, "slime_reader.db", null, 2) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE books (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, uri TEXT NOT NULL UNIQUE, format TEXT NOT NULL)")
+        db.execSQL("CREATE TABLE reading_progress (book_id INTEGER PRIMARY KEY, scroll_px INTEGER NOT NULL DEFAULT 0, FOREIGN KEY(book_id) REFERENCES books(id) ON DELETE CASCADE)")
     }
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion < 2) {
+            db.execSQL("CREATE TABLE IF NOT EXISTS reading_progress (book_id INTEGER PRIMARY KEY, scroll_px INTEGER NOT NULL DEFAULT 0, FOREIGN KEY(book_id) REFERENCES books(id) ON DELETE CASCADE)")
+        }
+    }
 
     fun addBook(name: String, uri: String, format: String) {
-        val values = ContentValues().apply {
-            put("name", name)
-            put("uri", uri)
-            put("format", format)
-        }
+        val values = ContentValues().apply { put("name", name); put("uri", uri); put("format", format) }
         writableDatabase.insertWithOnConflict("books", null, values, SQLiteDatabase.CONFLICT_IGNORE)
     }
 
     fun getBooks(): List<BookRecord> {
         val result = mutableListOf<BookRecord>()
         readableDatabase.query("books", arrayOf("id", "name", "uri", "format"), null, null, null, null, "id DESC").use { cursor ->
-            while (cursor.moveToNext()) {
-                result += BookRecord(cursor.getLong(0), cursor.getString(1), cursor.getString(2), cursor.getString(3))
-            }
+            while (cursor.moveToNext()) result += BookRecord(cursor.getLong(0), cursor.getString(1), cursor.getString(2), cursor.getString(3))
         }
         return result
     }
 
+    fun getProgress(bookId: Long): Int {
+        readableDatabase.query("reading_progress", arrayOf("scroll_px"), "book_id = ?", arrayOf(bookId.toString()), null, null, null).use {
+            return if (it.moveToFirst()) it.getInt(0) else 0
+        }
+    }
+
+    fun saveProgress(bookId: Long, scrollPx: Int) {
+        val values = ContentValues().apply { put("book_id", bookId); put("scroll_px", scrollPx.coerceAtLeast(0)) }
+        writableDatabase.insertWithOnConflict("reading_progress", null, values, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
     fun removeBook(id: Long) {
+        writableDatabase.delete("reading_progress", "book_id = ?", arrayOf(id.toString()))
         writableDatabase.delete("books", "id = ?", arrayOf(id.toString()))
     }
 }
