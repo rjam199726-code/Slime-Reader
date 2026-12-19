@@ -22,6 +22,7 @@ class LibraryDatabase(context: Context) : SQLiteOpenHelper(context.applicationCo
         if (oldVersion < 3) {
             db.execSQL("CREATE TABLE IF NOT EXISTS epub_progress (book_id INTEGER PRIMARY KEY, locator_json TEXT NOT NULL, FOREIGN KEY(book_id) REFERENCES books(id) ON DELETE CASCADE)")
         }
+        if (oldVersion < 4) db.execSQL("ALTER TABLE books ADD COLUMN cover_uri TEXT")
     }
 
     fun getEpubLocator(bookId: Long): String? {
