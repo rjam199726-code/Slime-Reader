@@ -107,7 +107,11 @@ fun SlimeReaderApp() {
 
     SideEffect {
         window?.let { currentWindow ->
-            currentWindow.statusBarColor = if (dark) android.graphics.Color.rgb(21, 19, 22) else android.graphics.Color.rgb(255, 251, 252)
+            val systemBarBackground = if (dark) android.graphics.Color.rgb(21, 19, 22) else android.graphics.Color.rgb(255, 251, 252)
+            // Edge-to-edge makes the status bar transparent on newer Android versions.
+            // Set the window/decor background too, otherwise the exposed inset can remain white.
+            currentWindow.statusBarColor = systemBarBackground
+            currentWindow.decorView.setBackgroundColor(systemBarBackground)
             WindowInsetsControllerCompat(currentWindow, currentWindow.decorView).isAppearanceLightStatusBars = !dark
         }
     }
