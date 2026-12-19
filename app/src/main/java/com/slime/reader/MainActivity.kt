@@ -366,6 +366,7 @@ fun TxtReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
     val readerSettings = remember { ReaderSettings(context) }
     var fontSize by remember(book.id) { mutableIntStateOf(readerSettings.txtFontSize) }
     var showAppearance by remember { mutableStateOf(false) }
+    var showAnnotations by remember { mutableStateOf(false) }
     var fontFamily by remember { mutableStateOf(readerSettings.txtFontFamily) }
     var canvas by remember { mutableStateOf(readerSettings.txtCanvas) }
     var lineSpacing by remember { mutableIntStateOf(readerSettings.txtLineSpacing) }
@@ -399,6 +400,7 @@ fun TxtReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Back to library") }
                 Text(book.name, Modifier.weight(1f), maxLines = 1, fontWeight = FontWeight.SemiBold)
+                IconButton(onClick = { showAnnotations = true }) { Icon(Icons.Default.Bookmarks, "Highlights, bookmarks and notes") }
                 IconButton(onClick = { showAppearance = true }) { Icon(Icons.Default.Tune, "Reading appearance") }
                 IconButton(onClick = { fontSize = (fontSize - 1).coerceAtLeast(12); readerSettings.txtFontSize = fontSize }) { Icon(Icons.Default.TextDecrease, "Decrease text size") }
                 Text("$fontSize", fontSize = 12.sp)
@@ -419,6 +421,8 @@ fun TxtReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
             )
         }
     }
+
+    if (showAnnotations) BookAnnotationsDialog(book, database, "Scroll position: ${scrollState.value}px", onDismiss = { showAnnotations = false })
 
     if (showAppearance) {
         AlertDialog(
@@ -465,6 +469,7 @@ fun PdfReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
     var pageIndex by remember(book.id) { mutableIntStateOf(database.getProgress(book.id)) }
     var retry by remember { mutableIntStateOf(0) }
     var showPageJump by remember { mutableStateOf(false) }
+    var showAnnotations by remember { mutableStateOf(false) }
     var requestedPage by remember(book.id) { mutableStateOf("") }
     val pageResult by produceState<PdfPageResult?>(null, book.id, pageIndex, retry) {
         value = withContext(Dispatchers.IO) {
@@ -507,6 +512,7 @@ fun PdfReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Back to library") }
                 Text(book.name, Modifier.weight(1f), maxLines = 1, fontWeight = FontWeight.SemiBold)
+                IconButton(onClick = { showAnnotations = true }) { Icon(Icons.Default.Bookmarks, "Highlights, bookmarks and notes") }
             }
         }
         when {
@@ -731,4 +737,52 @@ fun TrackReadingSession(bookId: Long, database: LibraryDatabase) {
             finishSession()
         }
     }
+}
+
+
+@Composable
+fun BookAnnotationsDialog(book: Book, database: LibraryDatabase, location: String, onDismiss: () -> Unit) {
+    var entries by remember(book.id) { mutableStateOf(database.getAnnotations(book.id)) }
+    var type by remember(book.id) { mutableStateOf("Bookmark") }
+    var content by remember(book.id) { mutableStateOf("") }
+    var typeMenu by remember { mutableStateOf(false) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Highlights, bookmarks & notes") },
+        text = {
+            Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Save something at $location", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Box {
+                    OutlinedButton(onClick = { typeMenu = true }) { Text(type) }
+                    DropdownMenu(expanded = typeMenu, onDismissRequest = { typeMenu = false }) {
+                        listOf("Bookmark", "Highlight", "Note").forEach { option ->
+                            DropdownMenuItem(text = { Text(option) }, onClick = { type = option; typeMenu = false })
+                        }
+                    }
+                }
+                OutlinedTextField(content, { content = it }, label = { Text(if (type == "Bookmark") "Label (optional)" else if (type == "Highlight") "Highlighted passage or label" else "Your note") }, modifier = Modifier.fillMaxWidth(), minLines = 2)
+                Button(onClick = {
+                    database.addAnnotation(book.id, type, content, location)
+                    entries = database.getAnnotations(book.id)
+                    content = ""
+                }, modifier = Modifier.fillMaxWidth()) { Text("Save $type") }
+                HorizontalDivider()
+                Text("Saved items (${entries.size})", fontWeight = FontWeight.SemiBold)
+                if (entries.isEmpty()) Text("Nothing saved here yet.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                entries.forEach { item ->
+                    Row(verticalAlignment = Alignment.Top) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(item.type, fontWeight = FontWeight.SemiBold)
+                            if (item.content.isNotBlank()) Text(item.content)
+                            Text(item.location, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        IconButton(onClick = { database.deleteAnnotation(item.id); entries = database.getAnnotations(book.id) }) {
+                            Icon(Icons.Default.DeleteOutline, "Delete saved item")
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } }
+    )
 }
