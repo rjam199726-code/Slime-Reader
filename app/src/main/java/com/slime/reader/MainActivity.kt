@@ -889,7 +889,6 @@ fun BookAnnotationsDialog(book: Book, database: LibraryDatabase, location: Strin
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } }
     )
-    if (showTranslationDialog) TranslationDialog(word, onDismiss = { showTranslationDialog = false }, initialTargetLanguage = targetLanguage, onTranslationResult = { translation = it })
 }
 
 
@@ -958,4 +957,5 @@ fun VocabularyDialog(database: LibraryDatabase, bookTitle: String = "", onDismis
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } }
     )
+    if (showTranslationDialog) TranslationDialog(word, onDismiss = { showTranslationDialog = false }, initialTargetLanguage = targetLanguage, onTranslationResult = { translation = it })
 }
