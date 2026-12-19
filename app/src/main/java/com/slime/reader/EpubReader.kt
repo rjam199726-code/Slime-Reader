@@ -31,6 +31,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -45,8 +46,10 @@ import androidx.compose.ui.unit.dp
 import androidx.fragment.app.FragmentActivity
 import androidx.fragment.compose.AndroidFragment
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import org.readium.r2.navigator.Decoration
 import org.readium.r2.navigator.epub.EpubDefaults
 import org.readium.r2.navigator.epub.EpubNavigatorFactory
 import org.readium.r2.navigator.epub.EpubNavigatorFragment
@@ -152,6 +155,7 @@ fun EpubReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
     }
 
     var navigator by remember(book.id) { mutableStateOf<EpubNavigatorFragment?>(null) }
+    val readerScope = rememberCoroutineScope()
     var showContents by remember(book.id) { mutableStateOf(false) }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
@@ -210,16 +214,101 @@ fun EpubReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
                     publication = publication,
                     configuration = EpubNavigatorFactory.Configuration(defaults = EpubDefaults(scroll = false))
                 )
+                val selectionCallback = remember(book.id) {
+                    object : ActionMode.Callback {
+                        override fun onCreateActionMode(mode: ActionMode, menu: Menu): Boolean {
+                            menu.add(0, 101, 1, "Highlight yellow")
+                            menu.add(0, 102, 2, "Highlight pink")
+                            menu.add(0, 103, 3, "Highlight green")
+                            menu.add(0, 104, 4, "Translate")
+                            menu.add(0, 105, 5, "Save to vocabulary")
+                            return true
+                        }
+                        override fun onPrepareActionMode(mode: ActionMode, menu: Menu): Boolean = false
+                        override fun onDestroyActionMode(mode: ActionMode) = Unit
+                        override fun onActionItemClicked(mode: ActionMode, item: MenuItem): Boolean {
+                            val activeNavigator = navigator ?: return false
+                            readerScope.launch {
+                                val selection = runCatching { activeNavigator.currentSelection() }.getOrNull()
+                                val selectedText = selection?.locator?.text?.highlight?.trim().orEmpty()
+                                if (selection == null || selectedText.isBlank()) {
+                                    Toast.makeText(context, "Couldn't read the selected text. Please select it again.", Toast.LENGTH_SHORT).show()
+                                    return@launch
+                                }
+                                when (item.itemId) {
+                                    101, 102, 103 -> {
+                                        val label = when (item.itemId) { 101 -> "Yellow"; 102 -> "Pink"; else -> "Green" }
+                                        val tint = when (item.itemId) { 101 -> AndroidColor.rgb(255, 235, 59); 102 -> AndroidColor.rgb(248, 187, 208); else -> AndroidColor.rgb(200, 230, 201) }
+                                        database.addAnnotation(book.id, "Highlight $label", selectedText, selection.locator.toJSON().toString())
+                                        val decorations = database.getAnnotations(book.id).mapNotNull { annotation ->
+                                            if (!annotation.type.startsWith("Highlight ")) return@mapNotNull null
+                                            val locator = runCatching { Locator.fromJSON(JSONObject(annotation.location)) }.getOrNull() ?: return@mapNotNull null
+                                            val color = when (annotation.type) {
+                                                "Highlight Yellow" -> AndroidColor.rgb(255, 235, 59)
+                                                "Highlight Pink" -> AndroidColor.rgb(248, 187, 208)
+                                                "Highlight Green" -> AndroidColor.rgb(200, 230, 201)
+                                                else -> tint
+                                            }
+                                            Decoration(
+                                                id = annotation.id.toString(),
+                                                locator = locator,
+                                                style = Decoration.Style.Highlight(tint = color)
+                                            )
+                                        }
+                                        activeNavigator.applyDecorations(decorations, "slime-reader-highlights")
+                                        activeNavigator.clearSelection()
+                                        Toast.makeText(context, "$label highlight saved", Toast.LENGTH_SHORT).show()
+                                    }
+                                    104 -> {
+                                        val translateUrl = "https://translate.google.com/?sl=auto&tl=en&text=" + android.net.Uri.encode(selectedText) + "&op=translate"
+                                        context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(translateUrl)))
+                                        activeNavigator.clearSelection()
+                                    }
+                                    105 -> {
+                                        database.addVocabulary(selectedText, "", "", "Auto-detect", "English", "", book.name)
+                                        activeNavigator.clearSelection()
+                                        Toast.makeText(context, "Saved to vocabulary", Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                            }
+                            mode.finish()
+                            return true
+                        }
+                    }
+                }
                 activity.supportFragmentManager.fragmentFactory =
                     navigatorFactory.createFragmentFactory(
                         initialLocator = savedLocator,
                         initialPreferences = createEpubPreferences(fontSize, fontFamily, theme, lineHeight, margins, alignment),
                         listener = null,
-                        paginationListener = paginationListener
+                        paginationListener = paginationListener,
+                        configuration = EpubNavigatorFragment.Configuration(
+                            selectionActionModeCallback = selectionCallback
+                        )
                     )
                 AndroidFragment<EpubNavigatorFragment>(
                     modifier = Modifier.weight(1f).fillMaxWidth(),
-                    onUpdate = { fragment -> navigator = fragment }
+                    onUpdate = { fragment ->
+                        navigator = fragment
+                        readerScope.launch {
+                            val decorations = database.getAnnotations(book.id).mapNotNull { annotation ->
+                                if (!annotation.type.startsWith("Highlight ")) return@mapNotNull null
+                                val locator = runCatching { Locator.fromJSON(JSONObject(annotation.location)) }.getOrNull() ?: return@mapNotNull null
+                                val tint = when (annotation.type) {
+                                    "Highlight Yellow" -> AndroidColor.rgb(255, 235, 59)
+                                    "Highlight Pink" -> AndroidColor.rgb(248, 187, 208)
+                                    "Highlight Green" -> AndroidColor.rgb(200, 230, 201)
+                                    else -> AndroidColor.YELLOW
+                                }
+                                Decoration(
+                                    id = annotation.id.toString(),
+                                    locator = locator,
+                                    style = Decoration.Style.Highlight(tint = tint)
+                                )
+                            }
+                            fragment.applyDecorations(decorations, "slime-reader-highlights")
+                        }
+                    }
                 )
             }
         }
