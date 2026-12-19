@@ -7,16 +7,34 @@ import android.database.sqlite.SQLiteOpenHelper
 
 data class BookRecord(val id: Long, val name: String, val uri: String, val format: String)
 
-class LibraryDatabase(context: Context) : SQLiteOpenHelper(context.applicationContext, "slime_reader.db", null, 2) {
+class LibraryDatabase(context: Context) : SQLiteOpenHelper(context.applicationContext, "slime_reader.db", null, 3) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE books (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, uri TEXT NOT NULL UNIQUE, format TEXT NOT NULL)")
         db.execSQL("CREATE TABLE reading_progress (book_id INTEGER PRIMARY KEY, scroll_px INTEGER NOT NULL DEFAULT 0, FOREIGN KEY(book_id) REFERENCES books(id) ON DELETE CASCADE)")
+        db.execSQL("CREATE TABLE epub_progress (book_id INTEGER PRIMARY KEY, locator_json TEXT NOT NULL, FOREIGN KEY(book_id) REFERENCES books(id) ON DELETE CASCADE)")
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 2) {
             db.execSQL("CREATE TABLE IF NOT EXISTS reading_progress (book_id INTEGER PRIMARY KEY, scroll_px INTEGER NOT NULL DEFAULT 0, FOREIGN KEY(book_id) REFERENCES books(id) ON DELETE CASCADE)")
         }
+        if (oldVersion < 3) {
+            db.execSQL("CREATE TABLE IF NOT EXISTS epub_progress (book_id INTEGER PRIMARY KEY, locator_json TEXT NOT NULL, FOREIGN KEY(book_id) REFERENCES books(id) ON DELETE CASCADE)")
+        }
+    }
+
+    fun getEpubLocator(bookId: Long): String? {
+        readableDatabase.query("epub_progress", arrayOf("locator_json"), "book_id = ?", arrayOf(bookId.toString()), null, null, null).use {
+            return if (it.moveToFirst()) it.getString(0) else null
+        }
+    }
+
+    fun saveEpubLocator(bookId: Long, locatorJson: String) {
+        val values = ContentValues().apply {
+            put("book_id", bookId)
+            put("locator_json", locatorJson)
+        }
+        writableDatabase.insertWithOnConflict("epub_progress", null, values, SQLiteDatabase.CONFLICT_REPLACE)
     }
 
     fun addBook(name: String, uri: String, format: String) {
@@ -45,6 +63,7 @@ class LibraryDatabase(context: Context) : SQLiteOpenHelper(context.applicationCo
 
     fun removeBook(id: Long) {
         writableDatabase.delete("reading_progress", "book_id = ?", arrayOf(id.toString()))
+        writableDatabase.delete("epub_progress", "book_id = ?", arrayOf(id.toString()))
         writableDatabase.delete("books", "id = ?", arrayOf(id.toString()))
     }
 }
