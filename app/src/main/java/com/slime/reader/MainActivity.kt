@@ -2,6 +2,13 @@ package com.slime.reader
 
 import android.net.Uri
 import android.graphics.Bitmap
+import android.graphics.Typeface
+import android.text.SpannableString
+import android.text.style.BackgroundColorSpan
+import android.view.ActionMode
+import android.view.Menu
+import android.view.MenuItem
+import android.widget.TextView
 import android.graphics.pdf.PdfRenderer
 import android.os.Bundle
 import android.app.Activity
@@ -34,6 +41,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.foundation.Image
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
@@ -372,6 +380,7 @@ fun TxtReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
     var showAppearance by remember { mutableStateOf(false) }
     var showAnnotations by remember { mutableStateOf(false) }
     var showVocabulary by remember { mutableStateOf(false) }
+    var highlightRevision by remember(book.id) { mutableIntStateOf(0) }
     var fontFamily by remember { mutableStateOf(readerSettings.txtFontFamily) }
     var canvas by remember { mutableStateOf(readerSettings.txtCanvas) }
     var lineSpacing by remember { mutableIntStateOf(readerSettings.txtLineSpacing) }
@@ -416,14 +425,87 @@ fun TxtReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
         if (loadedText == null) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
         } else {
-            Text(
-                text = loadedText!!,
+            AndroidView(
                 modifier = Modifier.fillMaxSize().verticalScroll(scrollState).padding(horizontal = 24.dp, vertical = 28.dp),
-                fontSize = fontSize.sp,
-                lineHeight = (fontSize * lineSpacing / 100f).sp,
-                fontFamily = selectedFont,
-                textAlign = if (alignment == "justify") TextAlign.Justify else TextAlign.Start,
-                color = pageTextColor
+                factory = { viewContext ->
+                    TextView(viewContext).apply {
+                        textIsSelectable = true
+                        setTextColor(pageTextColor.toArgb())
+                        setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, fontSize.toFloat())
+                        setLineSpacing(0f, lineSpacing / 100f)
+                        typeface = when (fontFamily) {
+                            "sans" -> Typeface.SANS_SERIF
+                            "mono" -> Typeface.MONOSPACE
+                            else -> Typeface.SERIF
+                        }
+                        gravity = if (alignment == "justify") android.view.Gravity.START else android.view.Gravity.START
+                        setPadding(0, 0, 0, 0)
+                        setCustomSelectionActionModeCallback(object : ActionMode.Callback {
+                            override fun onCreateActionMode(mode: ActionMode, menu: Menu): Boolean {
+                                menu.add(0, 1, 0, "Highlight yellow")
+                                menu.add(0, 2, 1, "Highlight pink")
+                                menu.add(0, 3, 2, "Highlight green")
+                                menu.add(0, 4, 3, "Translate")
+                                menu.add(0, 5, 4, "Save to vocabulary")
+                                return true
+                            }
+                            override fun onPrepareActionMode(mode: ActionMode, menu: Menu): Boolean = false
+                            override fun onActionItemClicked(mode: ActionMode, item: MenuItem): Boolean {
+                                val start = selectionStart.coerceAtLeast(0).coerceAtMost(selectionEnd)
+                                val end = selectionEnd.coerceAtLeast(selectionStart)
+                                if (end <= start || end > text.length) return false
+                                val selectedText = text.subSequence(start, end).toString().trim()
+                                if (selectedText.isBlank()) return false
+                                when (item.itemId) {
+                                    1, 2, 3 -> {
+                                        val color = when (item.itemId) {
+                                            2 -> "#F8BBD0"
+                                            3 -> "#C8E6C9"
+                                            else -> "#FFF59D"
+                                        }
+                                        database.addAnnotation(book.id, "Highlight", selectedText, "TXT_RANGE|$start|$end|$color")
+                                        highlightRevision++
+                                    }
+                                    4 -> {
+                                        val url = "https://translate.google.com/?sl=auto&tl=en&text=" + Uri.encode(selectedText) + "&op=translate"
+                                        viewContext.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse(url)))
+                                    }
+                                    5 -> {
+                                        database.addVocabulary(selectedText, "", "", "Auto-detect", "English", "", book.name)
+                                        showVocabulary = true
+                                    }
+                                }
+                                mode.finish()
+                                return true
+                            }
+                            override fun onDestroyActionMode(mode: ActionMode) = Unit
+                        })
+                    }
+                },
+                update = { textView ->
+                    val styled = SpannableString(loadedText!!)
+                    database.getAnnotations(book.id).filter { it.type == "Highlight" }.forEach { annotation ->
+                        val parts = annotation.location.split("|")
+                        if (parts.size == 4 && parts[0] == "TXT_RANGE") {
+                            val start = parts[1].toIntOrNull()
+                            val end = parts[2].toIntOrNull()
+                            val color = runCatching { android.graphics.Color.parseColor(parts[3]) }.getOrNull()
+                            if (start != null && end != null && color != null && start >= 0 && end <= styled.length && end > start) {
+                                styled.setSpan(BackgroundColorSpan(color), start, end, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                            }
+                        }
+                    }
+                    textView.setText(styled, TextView.BufferType.SPANNABLE)
+                    textView.setTextColor(pageTextColor.toArgb())
+                    textView.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, fontSize.toFloat())
+                    textView.setLineSpacing(0f, lineSpacing / 100f)
+                    textView.typeface = when (fontFamily) {
+                        "sans" -> Typeface.SANS_SERIF
+                        "mono" -> Typeface.MONOSPACE
+                        else -> Typeface.SERIF
+                    }
+                    textView.gravity = android.view.Gravity.START
+                }
             )
         }
     }
@@ -763,16 +845,16 @@ fun BookAnnotationsDialog(book: Book, database: LibraryDatabase, location: Strin
         title = { Text("Highlights, bookmarks & notes") },
         text = {
             Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Save something at $location", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Select text in the TXT reader and choose a color to create a real highlight. This list also stores bookmarks and notes. $location", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Box {
                     OutlinedButton(onClick = { typeMenu = true }) { Text(type) }
                     DropdownMenu(expanded = typeMenu, onDismissRequest = { typeMenu = false }) {
-                        listOf("Bookmark", "Highlight", "Note").forEach { option ->
+                        listOf("Bookmark", "Note").forEach { option ->
                             DropdownMenuItem(text = { Text(option) }, onClick = { type = option; typeMenu = false })
                         }
                     }
                 }
-                OutlinedTextField(content, { content = it }, label = { Text(if (type == "Bookmark") "Label (optional)" else if (type == "Highlight") "Highlighted passage or label" else "Your note") }, modifier = Modifier.fillMaxWidth(), minLines = 2)
+                OutlinedTextField(content, { content = it }, label = { Text(if (type == "Bookmark") "Label (optional)" else "Your note") }, modifier = Modifier.fillMaxWidth(), minLines = 2)
                 Button(onClick = {
                     database.addAnnotation(book.id, type, content, location)
                     entries = database.getAnnotations(book.id)
