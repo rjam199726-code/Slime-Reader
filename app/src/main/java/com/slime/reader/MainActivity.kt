@@ -4,7 +4,7 @@ import android.net.Uri
 import android.graphics.Bitmap
 import android.graphics.pdf.PdfRenderer
 import android.os.Bundle
-import androidx.activity.ComponentActivity
+import androidx.fragment.app.FragmentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -39,7 +39,7 @@ import kotlinx.coroutines.withContext
 
 data class Book(val id: Long, val name: String, val uri: Uri, val format: String)
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent { SlimeReaderApp() }
@@ -82,15 +82,14 @@ fun SlimeReaderApp() {
                     TxtReader(book = selected!!, database = database, onBack = { selected = null })
                 } else if (selected!!.format == "PDF") {
                     PdfReader(book = selected!!, database = database, onBack = { selected = null })
+                } else if (selected!!.format == "EPUB") {
+                    EpubReader(book = selected!!, onBack = { selected = null })
                 } else {
                     Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                         IconButton(onClick = { selected = null }) { Icon(Icons.Default.ArrowBack, "Back") }
                         Text(selected!!.name, fontSize = 22.sp, fontWeight = FontWeight.Bold)
                         BookCover(selected!!.format, Modifier.fillMaxWidth().height(180.dp))
-                        Text(
-                            if (selected!!.format == "EPUB") "EPUB reading is coming next. This book is safely stored in your library." else "PDF reading is coming next. This book is safely stored in your library.",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        Text("This format is not supported by the current reader yet.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Button(onClick = { bookToRemove = selected }) { Icon(Icons.Default.DeleteOutline, null); Spacer(Modifier.width(8.dp)); Text("Remove from library") }
                     }
                 }
