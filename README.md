@@ -2,17 +2,19 @@
 
 An Android-first, local-first ebook reader project.
 
-## Alpha 0.1 status
+## Alpha 0.2 status
 
-This is the initial application shell:
-- Jetpack Compose interface
-- Library grid/list toggle
-- Local document picker for EPUB, PDF and TXT
-- In-memory catalog for the prototype
-- Search by imported filename
-- Light/dark appearance toggle
+The app currently includes:
+- Jetpack Compose library interface
+- Grid/list library layout toggle
+- Import picker for EPUB, PDF and TXT files
+- SQLite-backed library entries that survive app restarts
+- Best-effort persistable read access to imported document URIs
+- Filename search
+- Remove a library entry without deleting the original file
+- Light/dark appearance toggle (the selected appearance is not yet saved)
 
-**Not implemented yet:** EPUB/PDF rendering, persistent database, reading progress, annotations, drawing, translation, TTS, custom fonts/themes, additional formats or synchronization. These are planned milestones, not working features in this starter.
+**Not implemented yet:** EPUB/PDF/TXT rendering, metadata extraction, reading progress, saved appearance preferences, highlights, notes, drawing, translation, dictionary, TTS, custom fonts, additional formats or synchronization. These remain planned features.
 
 ## Open in Android Studio
 
@@ -26,15 +28,15 @@ The project uses Android Gradle Plugin 8.7.3 and Kotlin 2.0.21.
 
 ## Planned architecture
 
-- `reader/`: format-specific reading engines (Readium for EPUB/PDF integration planned)
+- `reader/`: format-specific reading engines (Readium integration planned)
 - `library/`: document import, metadata and collections
 - `annotations/`: highlights, notes and drawings
 - `translation/`: dictionary and translation providers
-- `data/`: Room persistence and DataStore preferences
+- `data/`: persistence and preferences
 - `sync/`: optional WebDAV/Nextcloud synchronization
 
 ## Project identity
 
 App name: Slime Reader  
 Application ID: `com.slime.reader`  
-Version: `0.1.0-alpha`
+Version: `0.2.0-alpha`
