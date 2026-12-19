@@ -2,7 +2,18 @@
 
 An Android-first, local-first ebook reader project.
 
-## Alpha 1.5 status
+## Alpha 1.6 status
+
+Alpha 1.6 adds saved reading progress across supported formats:
+- A local progress record stores percentage complete and the most recent reading timestamp for each book
+- TXT progress is estimated from scroll position, PDF progress from the current page, and EPUB progress from the current page callback
+- Grid cards and list entries show a progress bar and percentage once progress is available
+- Existing reading positions and reading-time history are preserved; database version 9 adds the progress table
+- Progress is approximate for paginated EPUB/PDF content and scroll-based TXT content; it is not a precise word-count estimate
+
+These changes have not yet been compiled or device-tested.
+
+# Alpha 1.5 status
 
 Alpha 1.5 adds a local reading-time tracker and a basic statistics dashboard:
 - Reading sessions are recorded for EPUB, PDF and TXT readers
@@ -134,4 +145,4 @@ The project currently uses Android Gradle Plugin 8.7.3 and Kotlin 2.0.21. Readiu
 
 App name: Slime Reader  
 Application ID: `com.slime.reader`  
-Version: `1.4.0-alpha`
+Version: `1.6.0-alpha`
