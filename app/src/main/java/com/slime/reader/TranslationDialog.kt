@@ -55,9 +55,10 @@ private fun languageName(code: String): String =
 fun TranslationDialog(
     selectedText: String,
     onDismiss: () -> Unit,
+    initialTargetLanguage: String = "English",
     onTranslationResult: ((String) -> Unit)? = null
 ) {
-    var target by remember(selectedText) { mutableStateOf(slimeTranslationLanguages.first()) }
+    var target by remember(selectedText, initialTargetLanguage) { mutableStateOf(slimeTranslationLanguages.firstOrNull { it.name.equals(initialTargetLanguage, ignoreCase = true) || (initialTargetLanguage.equals("Mandarin", true) && it.code == TranslateLanguage.CHINESE) } ?: slimeTranslationLanguages.first()) }
     var detectedSource by remember(selectedText) { mutableStateOf<String?>(null) }
     var translatedText by remember(selectedText) { mutableStateOf("") }
     var status by remember(selectedText) { mutableStateOf("Choose a target language, then tap Translate.") }
