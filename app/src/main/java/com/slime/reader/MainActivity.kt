@@ -802,6 +802,7 @@ fun BookAnnotationsDialog(book: Book, database: LibraryDatabase, location: Strin
 
 @Composable
 fun VocabularyDialog(database: LibraryDatabase, bookTitle: String = "", onDismiss: () -> Unit) {
+    val context = LocalContext.current
     var entries by remember { mutableStateOf(database.getVocabulary()) }
     var search by remember { mutableStateOf("") }
     var word by remember { mutableStateOf("") }
@@ -829,6 +830,14 @@ fun VocabularyDialog(database: LibraryDatabase, bookTitle: String = "", onDismis
                         OutlinedTextField(targetLanguage, { targetLanguage = it }, modifier = Modifier.weight(1f), singleLine = true, label = { Text("To") })
                     }
                     OutlinedTextField(example, { example = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Example sentence (optional)") }, minLines = 2)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = {
+                            if (word.isNotBlank()) context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse("https://en.wiktionary.org/wiki/" + Uri.encode(word))))
+                        }, enabled = word.isNotBlank(), modifier = Modifier.weight(1f)) { Text("Dictionary") }
+                        OutlinedButton(onClick = {
+                            if (word.isNotBlank()) context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse("https://translate.google.com/?sl=auto&tl=en&text=" + Uri.encode(word) + "&op=translate")))
+                        }, enabled = word.isNotBlank(), modifier = Modifier.weight(1f)) { Text("Translate") }
+                    }
                     Button(onClick = {
                         database.addVocabulary(word, definition, translation, sourceLanguage, targetLanguage, example, bookTitle)
                         entries = database.getVocabulary()
