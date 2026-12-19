@@ -469,6 +469,7 @@ fun BookCard(book: Book, onClick: () -> Unit, onEdit: () -> Unit) {
             Spacer(Modifier.height(10.dp))
             Text(book.name, fontWeight = FontWeight.SemiBold, maxLines = 2)
             Text(if (book.author.isNotBlank()) book.author else book.format, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, maxLines = 1)
+            Text(book.readingStatus, color = MaterialTheme.colorScheme.primary, fontSize = 11.sp, maxLines = 1)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 IconButton(onClick = onEdit) { Icon(Icons.Default.Edit, "Edit book details") }
             }
