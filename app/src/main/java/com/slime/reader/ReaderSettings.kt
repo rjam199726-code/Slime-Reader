@@ -32,4 +32,28 @@ class ReaderSettings(context: Context) {
     var txtAlignment: String
         get() = preferences.getString("txt_alignment", "start") ?: "start"
         set(value) { preferences.edit().putString("txt_alignment", value).apply() }
+    var epubFontSize: Float
+        get() = preferences.getFloat("epub_font_size", 1.0f).coerceIn(0.7f, 1.8f)
+        set(value) { preferences.edit().putFloat("epub_font_size", value.coerceIn(0.7f, 1.8f)).apply() }
+
+    var epubFontFamily: String
+        get() = preferences.getString("epub_font_family", "serif") ?: "serif"
+        set(value) { preferences.edit().putString("epub_font_family", value).apply() }
+
+    var epubTheme: String
+        get() = preferences.getString("epub_theme", "light") ?: "light"
+        set(value) { preferences.edit().putString("epub_theme", value).apply() }
+
+    var epubLineHeight: Float
+        get() = preferences.getFloat("epub_line_height", 1.4f).coerceIn(1.0f, 2.2f)
+        set(value) { preferences.edit().putFloat("epub_line_height", value.coerceIn(1.0f, 2.2f)).apply() }
+
+    var epubMargins: Float
+        get() = preferences.getFloat("epub_margins", 1.0f).coerceIn(0.5f, 2.0f)
+        set(value) { preferences.edit().putFloat("epub_margins", value.coerceIn(0.5f, 2.0f)).apply() }
+
+    var epubAlignment: String
+        get() = preferences.getString("epub_alignment", "start") ?: "start"
+        set(value) { preferences.edit().putString("epub_alignment", value).apply() }
+
 }
