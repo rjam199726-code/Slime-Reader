@@ -60,6 +60,19 @@ fun SlimeReaderApp() {
     var dark by remember { mutableStateOf(readerSettings.darkTheme) }
     var selected by remember { mutableStateOf<Book?>(null) }
 
+    fun importFromFolder(uri: Uri) {
+        val name = context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null } ?: "Imported book"
+        val ext = name.substringAfterLast(".", "").lowercase()
+        if (ext in listOf("epub", "pdf", "txt") && books.none { it.uri.toString() == uri.toString() }) {
+            val cover = CoverExtractor.createCover(context, uri, ext)
+            database.addBook(name, uri.toString(), ext.uppercase(), cover?.toString())
+            books = database.getBooks().map { row -> Book(row.id, row.name, Uri.parse(row.uri), row.format, row.coverUri) }
+        }
+    }
+    val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
+        tree?.let { try { context.contentResolver.takePersistableUriPermission(it, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: SecurityException) { }; scanBookFolder(context, it).forEach { child -> importFromFolder(child) } }
+    }
+
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let {
             try {
@@ -116,8 +129,9 @@ fun SlimeReaderApp() {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("${books.size} books", Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant)
                         IconButton(onClick = { grid = !grid; readerSettings.gridLayout = grid }) { Icon(if (grid) Icons.Default.ViewList else Icons.Default.GridView, "Change layout") }
-                        Button(onClick = { picker.launch(arrayOf("application/epub+zip", "application/pdf", "text/plain", "*/*")) }) {
-                            Icon(Icons.Default.Add, null); Spacer(Modifier.width(6.dp)); Text("Import")
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            OutlinedButton(onClick = { folderPicker.launch(null) }) { Icon(Icons.Default.FolderOpen, null); Spacer(Modifier.width(4.dp)); Text("Folder") }
+                            Button(onClick = { picker.launch(arrayOf("application/epub+zip", "application/pdf", "text/plain", "*/*")) }) { Icon(Icons.Default.Add, null); Spacer(Modifier.width(4.dp)); Text("Import") }
                         }
                     }
                     Spacer(Modifier.height(8.dp))
@@ -428,4 +442,28 @@ fun BookCover(book: Book, modifier: Modifier = Modifier) {
             Text(book.format, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, fontSize = 12.sp)
         }
     }
+}
+
+private fun scanBookFolder(context: android.content.Context, tree: Uri): List<Uri> {
+    val found = mutableListOf<Uri>()
+    val resolver = context.contentResolver
+    val rootId = android.provider.DocumentsContract.getTreeDocumentId(tree)
+    fun visit(parentId: String) {
+        val children = android.provider.DocumentsContract.buildChildDocumentsUriUsingTree(tree, parentId)
+        resolver.query(children, arrayOf(android.provider.DocumentsContract.Document.COLUMN_DOCUMENT_ID, android.provider.DocumentsContract.Document.COLUMN_MIME_TYPE), null, null, null)?.use { cursor ->
+            val idColumn = cursor.getColumnIndexOrThrow(android.provider.DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+            val mimeColumn = cursor.getColumnIndexOrThrow(android.provider.DocumentsContract.Document.COLUMN_MIME_TYPE)
+            while (cursor.moveToNext()) {
+                val id = cursor.getString(idColumn)
+                if (cursor.getString(mimeColumn) == android.provider.DocumentsContract.Document.MIME_TYPE_DIR) visit(id)
+                else {
+                    val child = android.provider.DocumentsContract.buildDocumentUriUsingTree(tree, id)
+                    val name = resolver.query(child, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else "" } ?: ""
+                    if (name.substringAfterLast(".", "").lowercase() in listOf("epub", "pdf", "txt")) found.add(child)
+                }
+            }
+        }
+    }
+    visit(rootId)
+    return found
 }
