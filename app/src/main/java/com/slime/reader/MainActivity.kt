@@ -39,7 +39,7 @@ import kotlinx.coroutines.Dispatchers
 import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.withContext
 
-data class Book(val id: Long, val name: String, val uri: Uri, val format: String, val coverUri: String? = null)
+data class Book(val id: Long, val name: String, val uri: Uri, val format: String, val coverUri: String? = null, val author: String = "", val series: String = "", val genre: String = "", val publisher: String = "")
 
 class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -52,13 +52,14 @@ class MainActivity : FragmentActivity() {
 fun SlimeReaderApp() {
     val context = LocalContext.current
     val database = remember { LibraryDatabase(context) }
-    var books by remember { mutableStateOf(database.getBooks().map { Book(it.id, it.name, Uri.parse(it.uri), it.format, it.coverUri) }) }
+    var books by remember { mutableStateOf(database.getBooks().map { Book(it.id, it.name, Uri.parse(it.uri), it.format, it.coverUri, it.author, it.series, it.genre, it.publisher) }) }
     var bookToRemove by remember { mutableStateOf<Book?>(null) }
     var query by remember { mutableStateOf("") }
     val readerSettings = remember { ReaderSettings(context) }
     var grid by remember { mutableStateOf(readerSettings.gridLayout) }
     var dark by remember { mutableStateOf(readerSettings.darkTheme) }
     var selected by remember { mutableStateOf<Book?>(null) }
+    var editingBook by remember { mutableStateOf<Book?>(null) }
 
     fun importFromFolder(uri: Uri) {
         val name = context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null } ?: "Imported book"
@@ -66,7 +67,7 @@ fun SlimeReaderApp() {
         if (ext in listOf("epub", "pdf", "txt") && books.none { it.uri.toString() == uri.toString() }) {
             val cover = CoverExtractor.createCover(context, uri, ext)
             database.addBook(name, uri.toString(), ext.uppercase(), cover?.toString())
-            books = database.getBooks().map { row -> Book(row.id, row.name, Uri.parse(row.uri), row.format, row.coverUri) }
+            books = database.getBooks().map { row -> Book(row.id, row.name, Uri.parse(row.uri), row.format, row.coverUri, row.author, row.series, row.genre, row.publisher) }
         }
     }
     val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
@@ -141,21 +142,29 @@ fun SlimeReaderApp() {
                         }
                     } else if (grid) {
                         LazyVerticalGrid(columns = GridCells.Fixed(2), contentPadding = PaddingValues(bottom = 24.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            items(shown, key = { it.id }) { book -> BookCard(book) { selected = book } }
+                            items(shown, key = { it.id }) { book -> BookCard(book, onClick = { selected = book }, onEdit = { editingBook = book }) }
                         }
                     } else {
                         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
                             items(shown, key = { it.id }) { book ->
                                 ListItem(
                                     headlineContent = { Text(book.name, maxLines = 2) },
-                                    supportingContent = { Text(book.format) },
+                                    supportingContent = { Text(listOf(book.author, book.series, book.format).filter { it.isNotBlank() }.joinToString(" • ")) },
                                     leadingContent = { BookCover(book, Modifier.size(58.dp, 76.dp)) },
+                                    trailingContent = { IconButton(onClick = { editingBook = book }) { Icon(Icons.Default.Edit, "Edit book details") } },
                                     modifier = Modifier.clickable { selected = book }
                                 )
                             }
                         }
                     }
                 }
+            }
+        }
+        if (editingBook != null) {
+            BookMetadataDialog(editingBook!!, onDismiss = { editingBook = null }) { title, author, series, genre, publisher ->
+                editingBook?.let { database.updateBookMetadata(it.id, title, author, series, genre, publisher) }
+                books = database.getBooks().map { row -> Book(row.id, row.name, Uri.parse(row.uri), row.format, row.coverUri, row.author, row.series, row.genre, row.publisher) }
+                editingBook = null
             }
         }
         if (bookToRemove != null) {
@@ -410,13 +419,16 @@ fun PdfReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
 }
 
 @Composable
-fun BookCard(book: Book, onClick: () -> Unit) {
+fun BookCard(book: Book, onClick: () -> Unit, onEdit: () -> Unit) {
     Card(onClick = onClick, shape = RoundedCornerShape(18.dp)) {
         Column(Modifier.fillMaxWidth().padding(12.dp)) {
             BookCover(book, Modifier.fillMaxWidth().height(150.dp))
             Spacer(Modifier.height(10.dp))
             Text(book.name, fontWeight = FontWeight.SemiBold, maxLines = 2)
-            Text(book.format, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+            Text(if (book.author.isNotBlank()) book.author else book.format, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, maxLines = 1)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                IconButton(onClick = onEdit) { Icon(Icons.Default.Edit, "Edit book details") }
+            }
         }
     }
 }
@@ -461,4 +473,27 @@ private fun scanBookFolder(context: android.content.Context, tree: Uri): List<Ur
     }
     visit(rootId)
     return found
+}
+@Composable
+fun BookMetadataDialog(book: Book, onDismiss: () -> Unit, onSave: (String, String, String, String, String) -> Unit) {
+    var title by remember(book.id) { mutableStateOf(book.name) }
+    var author by remember(book.id) { mutableStateOf(book.author) }
+    var series by remember(book.id) { mutableStateOf(book.series) }
+    var genre by remember(book.id) { mutableStateOf(book.genre) }
+    var publisher by remember(book.id) { mutableStateOf(book.publisher) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Edit book details") },
+        text = {
+            Column(Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(title, { title = it }, label = { Text("Title") }, singleLine = true)
+                OutlinedTextField(author, { author = it }, label = { Text("Author") }, singleLine = true)
+                OutlinedTextField(series, { series = it }, label = { Text("Series") }, singleLine = true)
+                OutlinedTextField(genre, { genre = it }, label = { Text("Genre") }, singleLine = true)
+                OutlinedTextField(publisher, { publisher = it }, label = { Text("Publisher") }, singleLine = true)
+            }
+        },
+        confirmButton = { TextButton(onClick = { onSave(title.ifBlank { book.name }, author, series, genre, publisher) }, enabled = title.isNotBlank()) { Text("Save") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
 }
