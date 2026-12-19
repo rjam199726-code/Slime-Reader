@@ -6,6 +6,8 @@ import android.graphics.pdf.PdfRenderer
 import android.os.Bundle
 import android.app.Activity
 import androidx.fragment.app.FragmentActivity
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -49,6 +51,7 @@ data class Book(val id: Long, val name: String, val uri: Uri, val format: String
 class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        WindowCompat.setDecorFitsSystemWindows(window, true)
         setContent { SlimeReaderApp() }
     }
 }
@@ -103,11 +106,9 @@ fun SlimeReaderApp() {
     }
 
     SideEffect {
-        window?.statusBarColor = if (dark) android.graphics.Color.rgb(21, 19, 22) else android.graphics.Color.rgb(248, 231, 238)
-        window?.decorView?.let { decor ->
-            val flags = decor.systemUiVisibility
-            decor.systemUiVisibility = if (dark) flags and android.view.View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR.inv()
-                else flags or android.view.View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+        window?.let { currentWindow ->
+            currentWindow.statusBarColor = if (dark) android.graphics.Color.rgb(21, 19, 22) else android.graphics.Color.rgb(255, 251, 252)
+            WindowInsetsControllerCompat(currentWindow, currentWindow.decorView).isAppearanceLightStatusBars = !dark
         }
     }
 
@@ -116,7 +117,7 @@ fun SlimeReaderApp() {
     ) else lightColorScheme(
         primary = Color(0xFFB9577B), background = Color(0xFFFFFBFC), surface = Color(0xFFFFF7F9)
     )) {
-        Surface(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+        Surface(Modifier.fillMaxSize().navigationBarsPadding()) {
             if (selected != null) {
                 if (selected!!.format == "TXT") {
                     TxtReader(book = selected!!, database = database, onBack = { selected = null })
