@@ -432,7 +432,7 @@ fun TxtReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
                 modifier = Modifier.fillMaxSize().verticalScroll(scrollState).padding(horizontal = 24.dp, vertical = 28.dp),
                 factory = { viewContext ->
                     TextView(viewContext).apply {
-                        textIsSelectable = true
+                        setTextIsSelectable(true)
                         setTextColor(pageTextColor.toArgb())
                         setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, fontSize.toFloat())
                         setLineSpacing(0f, lineSpacing / 100f)
