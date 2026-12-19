@@ -32,6 +32,8 @@ import org.readium.r2.navigator.epub.EpubNavigatorFactory
 import org.readium.r2.navigator.epub.EpubNavigatorFragment
 import org.readium.r2.shared.ExperimentalReadiumApi
 import org.readium.r2.shared.publication.Publication
+import org.readium.r2.shared.publication.Locator
+import org.json.JSONObject
 import org.readium.r2.shared.util.asset.AssetRetriever
 import org.readium.r2.shared.util.getOrElse
 import org.readium.r2.shared.util.http.DefaultHttpClient
@@ -46,7 +48,7 @@ private data class EpubLoadResult(
 
 @OptIn(ExperimentalReadiumApi::class)
 @Composable
-fun EpubReader(book: Book, onBack: () -> Unit) {
+fun EpubReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
     val context = LocalContext.current
     val activity = context as? FragmentActivity
 
@@ -106,6 +108,18 @@ fun EpubReader(book: Book, onBack: () -> Unit) {
             }
             else -> {
                 val publication = loadResult!!.publication!!
+                val savedLocator = remember(book.id) {
+                    database.getEpubLocator(book.id)?.let { saved ->
+                        runCatching { Locator.fromJSON(JSONObject(saved)) }.getOrNull()
+                    }
+                }
+                val paginationListener = remember(book.id) {
+                    object : EpubNavigatorFragment.PaginationListener {
+                        override fun onPageChanged(pageIndex: Int, totalPages: Int, locator: Locator) {
+                            database.saveEpubLocator(book.id, locator.toJSON().toString())
+                        }
+                    }
+                }
                 val navigatorFactory = EpubNavigatorFactory(
                     publication = publication,
                     configuration = EpubNavigatorFactory.Configuration(
@@ -114,8 +128,9 @@ fun EpubReader(book: Book, onBack: () -> Unit) {
                 )
                 activity.supportFragmentManager.fragmentFactory =
                     navigatorFactory.createFragmentFactory(
-                        initialLocator = null,
-                        listener = null
+                        initialLocator = savedLocator,
+                        listener = null,
+                        paginationListener = paginationListener
                     )
                 AndroidFragment<EpubNavigatorFragment>(
                     modifier = Modifier.weight(1f).fillMaxWidth()
