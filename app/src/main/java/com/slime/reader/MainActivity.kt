@@ -46,7 +46,7 @@ import kotlinx.coroutines.Dispatchers
 import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.withContext
 
-data class Book(val id: Long, val name: String, val uri: Uri, val format: String, val coverUri: String? = null, val author: String = "", val series: String = "", val genre: String = "", val publisher: String = "", val readingStatus: String = "Want to Read")
+data class Book(val id: Long, val name: String, val uri: Uri, val format: String, val coverUri: String? = null, val author: String = "", val series: String = "", val genre: String = "", val publisher: String = "", val readingStatus: String = "Want to Read", val progressPercent: Int = 0, val lastReadAt: Long = 0L)
 
 class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -61,7 +61,7 @@ fun SlimeReaderApp() {
     val context = LocalContext.current
     val window = (context as? Activity)?.window
     val database = remember { LibraryDatabase(context) }
-    var books by remember { mutableStateOf(database.getBooks().map { Book(it.id, it.name, Uri.parse(it.uri), it.format, it.coverUri, it.author, it.series, it.genre, it.publisher, it.readingStatus) }) }
+    var books by remember { mutableStateOf(database.getBooks().map { Book(it.id, it.name, Uri.parse(it.uri), it.format, it.coverUri, it.author, it.series, it.genre, it.publisher, it.readingStatus, it.progressPercent, it.lastReadAt) }) }
     var collections by remember { mutableStateOf(database.getCollections()) }
     var activeCollectionId by remember { mutableStateOf<Long?>(null) }
     var showCollectionDialog by remember { mutableStateOf(false) }
@@ -89,7 +89,7 @@ fun SlimeReaderApp() {
         if (ext in listOf("epub", "pdf", "txt") && books.none { it.uri.toString() == uri.toString() }) {
             val cover = CoverExtractor.createCover(context, uri, ext)
             database.addBook(name, uri.toString(), ext.uppercase(), cover?.toString())
-            books = database.getBooks().map { row -> Book(row.id, row.name, Uri.parse(row.uri), row.format, row.coverUri, row.author, row.series, row.genre, row.publisher, row.readingStatus) }
+            books = database.getBooks().map { row -> Book(row.id, row.name, Uri.parse(row.uri), row.format, row.coverUri, row.author, row.series, row.genre, row.publisher, row.readingStatus, row.progressPercent, row.lastReadAt) }
         }
     }
     val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
@@ -250,7 +250,7 @@ fun SlimeReaderApp() {
                             items(shown, key = { it.id }) { book ->
                                 ListItem(
                                     headlineContent = { Text(book.name, maxLines = 2) },
-                                    supportingContent = { Text(listOf(book.author, book.series, book.format, book.readingStatus).filter { it.isNotBlank() }.joinToString(" • ")) },
+                                    supportingContent = { Column { Text(listOf(book.author, book.series, book.format, book.readingStatus).filter { it.isNotBlank() }.joinToString(" • ")); if (book.progressPercent > 0) { LinearProgressIndicator(progress = { book.progressPercent / 100f }, modifier = Modifier.fillMaxWidth().padding(top = 5.dp)); Text("${book.progressPercent}% read", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) } } },
                                     leadingContent = { BookCover(book, Modifier.size(58.dp, 76.dp)) },
                                     trailingContent = { IconButton(onClick = { editingBook = book }) { Icon(Icons.Default.Edit, "Edit book details") } },
                                     modifier = Modifier.clickable { selected = book }
@@ -324,7 +324,7 @@ fun SlimeReaderApp() {
         if (editingBook != null) {
             BookMetadataDialog(editingBook!!, collections, database.getBookCollectionIds(editingBook!!.id), onDismiss = { editingBook = null }) { title, author, series, genre, publisher, readingStatus, collectionIds ->
                 editingBook?.let { database.updateBookMetadata(it.id, title, author, series, genre, publisher); database.updateReadingStatus(it.id, readingStatus); database.setBookCollections(it.id, collectionIds) }
-                books = database.getBooks().map { row -> Book(row.id, row.name, Uri.parse(row.uri), row.format, row.coverUri, row.author, row.series, row.genre, row.publisher, row.readingStatus) }
+                books = database.getBooks().map { row -> Book(row.id, row.name, Uri.parse(row.uri), row.format, row.coverUri, row.author, row.series, row.genre, row.publisher, row.readingStatus, row.progressPercent, row.lastReadAt) }
                 editingBook = null
             }
         }
@@ -336,7 +336,7 @@ fun SlimeReaderApp() {
                 confirmButton = {
                     TextButton(onClick = {
                         bookToRemove?.let { database.removeBook(it.id) }
-                        books = database.getBooks().map { row -> Book(row.id, row.name, Uri.parse(row.uri), row.format, row.coverUri, row.author, row.series, row.genre, row.publisher, row.readingStatus) }
+                        books = database.getBooks().map { row -> Book(row.id, row.name, Uri.parse(row.uri), row.format, row.coverUri, row.author, row.series, row.genre, row.publisher, row.readingStatus, row.progressPercent, row.lastReadAt) }
                         selected = null
                         bookToRemove = null
                     }) { Text("Remove") }
@@ -388,7 +388,10 @@ fun TxtReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
     }
 
     LaunchedEffect(book.id, scrollState) {
-        snapshotFlow { scrollState.value }.collect { database.saveProgress(book.id, it) }
+        snapshotFlow { scrollState.value to scrollState.maxValue }.collect { (position, maximum) ->
+            database.saveProgress(book.id, position)
+            if (maximum > 0) database.saveBookProgress(book.id, (position * 100f / maximum).toInt())
+        }
     }
 
     Column(Modifier.fillMaxSize().background(pageColor)) {
@@ -493,7 +496,11 @@ fun PdfReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
         }
     }
 
-    LaunchedEffect(book.id, pageIndex) { database.saveProgress(book.id, pageIndex) }
+    LaunchedEffect(book.id, pageIndex, pageResult?.pageCount) {
+        database.saveProgress(book.id, pageIndex)
+        val count = pageResult?.pageCount ?: 0
+        if (count > 0) database.saveBookProgress(book.id, ((pageIndex + 1) * 100f / count).toInt())
+    }
 
     Column(Modifier.fillMaxSize()) {
         Surface(shadowElevation = 2.dp) {
@@ -590,6 +597,7 @@ fun BookCard(book: Book, onClick: () -> Unit, onEdit: () -> Unit) {
             Text(book.name, fontWeight = FontWeight.SemiBold, maxLines = 2)
             Text(if (book.author.isNotBlank()) book.author else book.format, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, maxLines = 1)
             Text(book.readingStatus, color = MaterialTheme.colorScheme.primary, fontSize = 11.sp, maxLines = 1)
+            if (book.progressPercent > 0) { LinearProgressIndicator(progress = { book.progressPercent / 100f }, modifier = Modifier.fillMaxWidth()); Text("${book.progressPercent}% read", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 IconButton(onClick = onEdit) { Icon(Icons.Default.Edit, "Edit book details") }
             }
