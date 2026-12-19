@@ -14,16 +14,23 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.snapshotFlow
+import kotlinx.coroutines.withContext
 
 data class Book(val id: Long, val name: String, val uri: Uri, val format: String)
 
@@ -36,7 +43,7 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun SlimeReaderApp() {
-    val context = androidx.compose.ui.platform.LocalContext.current
+    val context = LocalContext.current
     val database = remember { LibraryDatabase(context) }
     var books by remember { mutableStateOf(database.getBooks().map { Book(it.id, it.name, Uri.parse(it.uri), it.format) }) }
     var bookToRemove by remember { mutableStateOf<Book?>(null) }
@@ -45,9 +52,7 @@ fun SlimeReaderApp() {
     var dark by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf<Book?>(null) }
 
-    val picker = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocument()
-    ) { uri ->
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let {
             try {
                 context.contentResolver.takePersistableUriPermission(it, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -62,25 +67,25 @@ fun SlimeReaderApp() {
     }
 
     MaterialTheme(colorScheme = if (dark) darkColorScheme(
-        primary = androidx.compose.ui.graphics.Color(0xFFE89AB5),
-        background = androidx.compose.ui.graphics.Color(0xFF151316),
-        surface = androidx.compose.ui.graphics.Color(0xFF211D22)
+        primary = Color(0xFFE89AB5), background = Color(0xFF151316), surface = Color(0xFF211D22)
     ) else lightColorScheme(
-        primary = androidx.compose.ui.graphics.Color(0xFFB9577B),
-        background = androidx.compose.ui.graphics.Color(0xFFFFFBFC),
-        surface = androidx.compose.ui.graphics.Color(0xFFFFF7F9)
+        primary = Color(0xFFB9577B), background = Color(0xFFFFFBFC), surface = Color(0xFFFFF7F9)
     )) {
         Surface(Modifier.fillMaxSize()) {
             if (selected != null) {
-                Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                if (selected!!.format == "TXT") {
+                    TxtReader(book = selected!!, database = database, onBack = { selected = null })
+                } else {
+                    Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                         IconButton(onClick = { selected = null }) { Icon(Icons.Default.ArrowBack, "Back") }
-                        Spacer(Modifier.weight(1f))
-                        IconButton(onClick = { bookToRemove = selected }) { Icon(Icons.Default.DeleteOutline, "Remove from library") }
+                        Text(selected!!.name, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                        BookCover(selected!!.format, Modifier.fillMaxWidth().height(180.dp))
+                        Text(
+                            if (selected!!.format == "EPUB") "EPUB reading is coming next. This book is safely stored in your library." else "PDF reading is coming next. This book is safely stored in your library.",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Button(onClick = { bookToRemove = selected }) { Icon(Icons.Default.DeleteOutline, null); Spacer(Modifier.width(8.dp)); Text("Remove from library") }
                     }
-                    Text(selected!!.name, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                    Text("This book is saved in your library.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("The library is now stored on this device. Reading and document rendering are the next milestone.")
                 }
             } else {
                 Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
@@ -90,29 +95,20 @@ fun SlimeReaderApp() {
                             Text("SLIME READER", fontSize = 12.sp, letterSpacing = 2.sp, color = MaterialTheme.colorScheme.primary)
                             Text("Your library.", fontSize = 30.sp, fontWeight = FontWeight.Bold)
                         }
-                        IconButton(onClick = { dark = !dark }) {
-                            Icon(if (dark) Icons.Default.LightMode else Icons.Default.DarkMode, "Toggle theme")
-                        }
+                        IconButton(onClick = { dark = !dark }) { Icon(if (dark) Icons.Default.LightMode else Icons.Default.DarkMode, "Toggle theme") }
                     }
                     Spacer(Modifier.height(18.dp))
                     OutlinedTextField(
-                        value = query, onValueChange = { query = it },
-                        modifier = Modifier.fillMaxWidth(),
-                        placeholder = { Text("Search your books") },
-                        leadingIcon = { Icon(Icons.Default.Search, null) },
-                        singleLine = true,
-                        shape = RoundedCornerShape(18.dp)
+                        value = query, onValueChange = { query = it }, modifier = Modifier.fillMaxWidth(),
+                        placeholder = { Text("Search your books") }, leadingIcon = { Icon(Icons.Default.Search, null) },
+                        singleLine = true, shape = RoundedCornerShape(18.dp)
                     )
                     Spacer(Modifier.height(14.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("${books.size} books", Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        IconButton(onClick = { grid = !grid }) {
-                            Icon(if (grid) Icons.Default.ViewList else Icons.Default.GridView, "Change layout")
-                        }
+                        IconButton(onClick = { grid = !grid }) { Icon(if (grid) Icons.Default.ViewList else Icons.Default.GridView, "Change layout") }
                         Button(onClick = { picker.launch(arrayOf("application/epub+zip", "application/pdf", "text/plain", "*/*")) }) {
-                            Icon(Icons.Default.Add, null)
-                            Spacer(Modifier.width(6.dp))
-                            Text("Import")
+                            Icon(Icons.Default.Add, null); Spacer(Modifier.width(6.dp)); Text("Import")
                         }
                     }
                     Spacer(Modifier.height(8.dp))
@@ -131,11 +127,11 @@ fun SlimeReaderApp() {
                         }
                     } else {
                         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
-                            items(shown) { book ->
+                            items(shown, key = { it.id }) { book ->
                                 ListItem(
                                     headlineContent = { Text(book.name, maxLines = 2) },
                                     supportingContent = { Text(book.format) },
-                                    leadingContent = { BookCover(book.format) },
+                                    leadingContent = { BookCover(book.format, Modifier.size(58.dp, 76.dp)) },
                                     modifier = Modifier.clickable { selected = book }
                                 )
                             }
@@ -158,6 +154,51 @@ fun SlimeReaderApp() {
                     }) { Text("Remove") }
                 },
                 dismissButton = { TextButton(onClick = { bookToRemove = null }) { Text("Cancel") } }
+            )
+        }
+    }
+}
+
+@Composable
+fun TxtReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
+    val context = LocalContext.current
+    val loadedText by produceState<String?>(initialValue = null, key1 = book.id) {
+        value = withContext(Dispatchers.IO) {
+            try {
+                context.contentResolver.openInputStream(book.uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                    ?: "Unable to open this text file."
+            } catch (error: Exception) {
+                "Unable to read this file. The original file may have been moved or access may have expired.\n\nDetails: ${error.localizedMessage ?: "Unknown error"}"
+            }
+        }
+    }
+    val savedPosition = remember(book.id) { database.getProgress(book.id) }
+    val scrollState = rememberScrollState(initial = savedPosition)
+    var fontSize by remember { mutableStateOf(18) }
+
+    LaunchedEffect(book.id, scrollState) {
+        snapshotFlow { scrollState.value }.collect { database.saveProgress(book.id, it) }
+    }
+
+    Column(Modifier.fillMaxSize()) {
+        Surface(shadowElevation = 2.dp) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Back to library") }
+                Text(book.name, Modifier.weight(1f), maxLines = 1, fontWeight = FontWeight.SemiBold)
+                IconButton(onClick = { fontSize = (fontSize - 1).coerceAtLeast(12) }) { Icon(Icons.Default.TextDecrease, "Decrease text size") }
+                Text("$fontSize", fontSize = 12.sp)
+                IconButton(onClick = { fontSize = (fontSize + 1).coerceAtMost(32) }) { Icon(Icons.Default.TextIncrease, "Increase text size") }
+            }
+        }
+        if (loadedText == null) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+        } else {
+            Text(
+                text = loadedText!!,
+                modifier = Modifier.fillMaxSize().verticalScroll(scrollState).padding(horizontal = 24.dp, vertical = 28.dp),
+                fontSize = fontSize.sp,
+                lineHeight = (fontSize * 1.65).sp,
+                color = MaterialTheme.colorScheme.onBackground
             )
         }
     }
