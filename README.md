@@ -2,17 +2,29 @@
 
 An Android-first, local-first ebook reader project.
 
-## Alpha 1.0 status
+## Alpha 1.1 status
 
-Alpha 1.0 adds navigation improvements to the existing readers:
+Alpha 1.1 brings customizable reading appearance to EPUB books using Readium's EPUB preference API:
+- Adjustable text size
+- Serif, sans-serif, monospace and OpenDyslexic font choices
+- Light, sepia and dark reading themes
+- Adjustable line height
+- Adjustable page margins
+- Left-aligned or justified text
+- EPUB appearance preferences are saved locally and restored when the book is reopened
+- Preferences are applied when the navigator opens and updated while the reader is active
+- Existing EPUB table of contents and saved reading-location behavior remain in place
+
+The appearance settings are applied through Readium's `EpubPreferences` and `EpubNavigatorFragment.submitPreferences` APIs. These changes have not yet been compiled or device-tested. Some publisher-authored EPUB styling may be overridden so the reader's appearance settings can take effect; individual books may still render differently depending on their markup and CSS.
+
+## Alpha 1.0 foundation
+
 - EPUB table of contents is available from the reader toolbar when the book provides one
 - Nested EPUB contents entries are displayed with indentation
 - Selecting a contents entry navigates directly to that location using Readium
-- PDF page indicator is now an actionable page-jump control
+- PDF page indicator is an actionable page-jump control
 - PDF page jumping validates the requested page and limits navigation to the document's valid range
-- Existing EPUB locator and PDF page progress continue to be saved locally
-
-The EPUB table of contents uses Readium's publication links and navigator navigation APIs. Books without a table of contents show an explanatory empty state. These changes have not yet been compiled or device-tested.
+- EPUB locator and PDF page progress continue to be saved locally
 
 ## Alpha 0.9 foundation
 
@@ -23,7 +35,7 @@ The EPUB table of contents uses Readium's publication links and navigator naviga
 - Appearance choices are saved locally and restored when the TXT reader is reopened
 - Font size remains adjustable from 12–32 sp and persists between sessions
 
-These controls currently apply to TXT books. EPUB appearance is still handled by Readium defaults, and PDF appearance controls are not yet implemented.
+These TXT controls apply only to TXT books. EPUB now has its own independent appearance settings.
 
 ## Alpha 0.8 foundation
 
@@ -46,7 +58,7 @@ These controls currently apply to TXT books. EPUB appearance is still handled by
 - EPUB reading locations are saved as Readium Locators in SQLite and restored when reopening a book
 - Java 17 compile options and core-library desugaring configured for Readium
 
-**Important:** The EPUB opening/rendering and new table-of-contents integration have not yet been compiled or device-tested. EPUB continuous-scroll progress callbacks need device verification. PDF zoom and continuous multi-page reading, EPUB/PDF appearance settings, highlights, bookmarks, notes, metadata extraction, imported custom fonts, drawing, translation, dictionary, TTS, additional formats and synchronization are not implemented yet.
+**Important:** The EPUB reader, EPUB appearance integration and table-of-contents integration have not yet been compiled or device-tested. EPUB continuous-scroll progress callbacks need device verification. PDF zoom and continuous multi-page reading, PDF appearance settings, highlights, bookmarks, notes, metadata extraction, imported custom fonts, drawing, translation, dictionary, TTS, additional formats and synchronization are not implemented yet.
 
 ## Open in Android Studio
 
@@ -70,5 +82,5 @@ The project currently uses Android Gradle Plugin 8.7.3 and Kotlin 2.0.21. Readiu
 ## Project identity
 
 App name: Slime Reader  
-Application ID: com.slime.reader  
-Version: 1.0.0-alpha
+Application ID: `com.slime.reader`  
+Version: `1.1.0-alpha`
