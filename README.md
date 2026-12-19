@@ -2,7 +2,18 @@
 
 An Android-first, local-first ebook reader project.
 
-## Alpha 1.7 status
+## Alpha 1.8 status
+
+Alpha 1.8 adds a local vocabulary notebook:
+- Open the vocabulary notebook from the library or any EPUB, PDF or TXT reader
+- Save a word or phrase with a definition, translation, source and target language, and an example sentence
+- Search saved entries across words, definitions, translations, examples and source-book titles
+- Delete individual entries
+- Vocabulary is stored locally in SQLite; database version 11 adds the vocabulary table without removing earlier library data
+
+The current version is a manual vocabulary and translation notebook. It does not yet fetch dictionary definitions or machine translations automatically, and it does not yet offer audio pronunciation or spaced-repetition review. These changes have not yet been compiled or device-tested.
+
+# Alpha 1.7 status
 
 Alpha 1.7 introduces a local annotations organizer for EPUB, PDF and TXT:
 - Add bookmarks, saved highlight passages/labels, and free-form notes from each reader toolbar
@@ -156,4 +167,4 @@ The project currently uses Android Gradle Plugin 8.7.3 and Kotlin 2.0.21. Readiu
 
 App name: Slime Reader  
 Application ID: `com.slime.reader`  
-Version: `1.7.0-alpha`
+Version: `1.8.0-alpha`
