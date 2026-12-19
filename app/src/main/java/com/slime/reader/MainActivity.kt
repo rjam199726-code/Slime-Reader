@@ -367,6 +367,7 @@ fun TxtReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
     var fontSize by remember(book.id) { mutableIntStateOf(readerSettings.txtFontSize) }
     var showAppearance by remember { mutableStateOf(false) }
     var showAnnotations by remember { mutableStateOf(false) }
+    var showVocabulary by remember { mutableStateOf(false) }
     var fontFamily by remember { mutableStateOf(readerSettings.txtFontFamily) }
     var canvas by remember { mutableStateOf(readerSettings.txtCanvas) }
     var lineSpacing by remember { mutableIntStateOf(readerSettings.txtLineSpacing) }
@@ -401,6 +402,7 @@ fun TxtReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
                 IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Back to library") }
                 Text(book.name, Modifier.weight(1f), maxLines = 1, fontWeight = FontWeight.SemiBold)
                 IconButton(onClick = { showAnnotations = true }) { Icon(Icons.Default.Bookmarks, "Highlights, bookmarks and notes") }
+                IconButton(onClick = { showVocabulary = true }) { Icon(Icons.Default.Translate, "Vocabulary and translations") }
                 IconButton(onClick = { showAppearance = true }) { Icon(Icons.Default.Tune, "Reading appearance") }
                 IconButton(onClick = { fontSize = (fontSize - 1).coerceAtLeast(12); readerSettings.txtFontSize = fontSize }) { Icon(Icons.Default.TextDecrease, "Decrease text size") }
                 Text("$fontSize", fontSize = 12.sp)
@@ -423,6 +425,7 @@ fun TxtReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
     }
 
     if (showAnnotations) BookAnnotationsDialog(book, database, "Scroll position: ${scrollState.value}px", onDismiss = { showAnnotations = false })
+    if (showVocabulary) VocabularyDialog(database, book.name, onDismiss = { showVocabulary = false })
 
     if (showAppearance) {
         AlertDialog(
@@ -470,6 +473,7 @@ fun PdfReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
     var retry by remember { mutableIntStateOf(0) }
     var showPageJump by remember { mutableStateOf(false) }
     var showAnnotations by remember { mutableStateOf(false) }
+    var showVocabulary by remember { mutableStateOf(false) }
     var requestedPage by remember(book.id) { mutableStateOf("") }
     val pageResult by produceState<PdfPageResult?>(null, book.id, pageIndex, retry) {
         value = withContext(Dispatchers.IO) {
@@ -513,6 +517,7 @@ fun PdfReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
                 IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Back to library") }
                 Text(book.name, Modifier.weight(1f), maxLines = 1, fontWeight = FontWeight.SemiBold)
                 IconButton(onClick = { showAnnotations = true }) { Icon(Icons.Default.Bookmarks, "Highlights, bookmarks and notes") }
+                IconButton(onClick = { showVocabulary = true }) { Icon(Icons.Default.Translate, "Vocabulary and translations") }
             }
         }
         when {
@@ -562,6 +567,7 @@ fun PdfReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
     }
 
     if (showAnnotations) BookAnnotationsDialog(book, database, "PDF page ${pageIndex + 1}", onDismiss = { showAnnotations = false })
+    if (showVocabulary) VocabularyDialog(database, book.name, onDismiss = { showVocabulary = false })
 
     if (showPageJump && pageResult?.pageCount != null) {
         AlertDialog(
@@ -780,6 +786,66 @@ fun BookAnnotationsDialog(book: Book, database: LibraryDatabase, location: Strin
                         }
                         IconButton(onClick = { database.deleteAnnotation(item.id); entries = database.getAnnotations(book.id) }) {
                             Icon(Icons.Default.DeleteOutline, "Delete saved item")
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } }
+    )
+}
+
+
+@Composable
+fun VocabularyDialog(database: LibraryDatabase, bookTitle: String = "", onDismiss: () -> Unit) {
+    var entries by remember { mutableStateOf(database.getVocabulary()) }
+    var search by remember { mutableStateOf("") }
+    var word by remember { mutableStateOf("") }
+    var definition by remember { mutableStateOf("") }
+    var translation by remember { mutableStateOf("") }
+    var sourceLanguage by remember { mutableStateOf("Japanese") }
+    var targetLanguage by remember { mutableStateOf("English") }
+    var example by remember { mutableStateOf("") }
+    var showEditor by remember { mutableStateOf(false) }
+    val visible = entries.filter { listOf(it.word, it.definition, it.translation, it.example, it.bookTitle).any { value -> value.contains(search, ignoreCase = true) } }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Vocabulary notebook") },
+        text = {
+            Column(Modifier.heightIn(max = 560.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Save words, definitions, translations and example sentences for later review.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                OutlinedTextField(search, { search = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Search saved vocabulary") }, leadingIcon = { Icon(Icons.Default.Search, null) })
+                OutlinedButton(onClick = { showEditor = !showEditor }) { Text(if (showEditor) "Close word editor" else "Add vocabulary") }
+                if (showEditor) {
+                    OutlinedTextField(word, { word = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Word or phrase") })
+                    OutlinedTextField(definition, { definition = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Definition") }, minLines = 2)
+                    OutlinedTextField(translation, { translation = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Translation") })
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(sourceLanguage, { sourceLanguage = it }, modifier = Modifier.weight(1f), singleLine = true, label = { Text("From") })
+                        OutlinedTextField(targetLanguage, { targetLanguage = it }, modifier = Modifier.weight(1f), singleLine = true, label = { Text("To") })
+                    }
+                    OutlinedTextField(example, { example = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Example sentence (optional)") }, minLines = 2)
+                    Button(onClick = {
+                        database.addVocabulary(word, definition, translation, sourceLanguage, targetLanguage, example, bookTitle)
+                        entries = database.getVocabulary()
+                        word = ""; definition = ""; translation = ""; example = ""
+                        showEditor = false
+                    }, enabled = word.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("Save word") }
+                }
+                HorizontalDivider()
+                Text("Saved words (${visible.size})", fontWeight = FontWeight.SemiBold)
+                if (visible.isEmpty()) Text("No matching vocabulary yet.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                visible.forEach { entry ->
+                    Card(Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(entry.word, modifier = Modifier.weight(1f), fontWeight = FontWeight.Bold)
+                                IconButton(onClick = { database.deleteVocabulary(entry.id); entries = database.getVocabulary() }) { Icon(Icons.Default.DeleteOutline, "Delete word") }
+                            }
+                            if (entry.definition.isNotBlank()) Text(entry.definition)
+                            if (entry.translation.isNotBlank()) Text("${entry.sourceLanguage} → ${entry.targetLanguage}: ${entry.translation}", color = MaterialTheme.colorScheme.primary)
+                            if (entry.example.isNotBlank()) Text(entry.example, style = MaterialTheme.typography.bodySmall, fontStyle = androidx.compose.ui.text.font.FontStyle.Italic)
+                            if (entry.bookTitle.isNotBlank()) Text("From: ${entry.bookTitle}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
