@@ -31,6 +31,9 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.foundation.Image
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
@@ -72,6 +75,8 @@ fun SlimeReaderApp() {
     var showSortMenu by remember { mutableStateOf(false) }
     var showFormatMenu by remember { mutableStateOf(false) }
     var showStatusMenu by remember { mutableStateOf(false) }
+    var showStats by remember { mutableStateOf(false) }
+    var readingStats by remember { mutableStateOf(database.getReadingStats()) }
 
     fun importFromFolder(uri: Uri) {
         val name = context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null } ?: "Imported book"
@@ -220,6 +225,26 @@ fun SlimeReaderApp() {
                 }
             }
         }
+        if (showStats) {
+            AlertDialog(
+                onDismissRequest = { showStats = false },
+                title = { Text("Reading statistics") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        val hours = readingStats.totalSeconds / 3600
+                        val minutes = (readingStats.totalSeconds % 3600) / 60
+                        Text("Total reading time", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(if (hours > 0) "${hours}h ${minutes}m" else "${minutes}m", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                        HorizontalDivider()
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Reading sessions"); Text("${readingStats.sessionCount}", fontWeight = FontWeight.SemiBold) }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Books opened"); Text("${readingStats.booksOpened}", fontWeight = FontWeight.SemiBold) }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Books finished"); Text("${readingStats.finishedBooks}", fontWeight = FontWeight.SemiBold) }
+                        Text("Time is counted while a reader is open and the app is in the foreground.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                },
+                confirmButton = { TextButton(onClick = { showStats = false }) { Text("Done") } }
+            )
+        }
         if (showCollectionDialog) {
             AlertDialog(
                 onDismissRequest = { showCollectionDialog = false; newCollectionName = "" },
@@ -288,6 +313,7 @@ fun SlimeReaderApp() {
 
 @Composable
 fun TxtReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
+    TrackReadingSession(book.id, database)
     val context = LocalContext.current
     val loadedText by produceState<String?>(initialValue = null, key1 = book.id) {
         value = withContext(Dispatchers.IO) {
@@ -395,6 +421,7 @@ data class PdfPageResult(val bitmap: Bitmap?, val pageCount: Int, val error: Str
 
 @Composable
 fun PdfReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
+    TrackReadingSession(book.id, database)
     val context = LocalContext.current
     var pageIndex by remember(book.id) { mutableIntStateOf(database.getProgress(book.id)) }
     var retry by remember { mutableIntStateOf(0) }
@@ -620,4 +647,44 @@ fun BookMetadataDialog(book: Book, collections: List<CollectionRecord>, initialC
         confirmButton = { TextButton(onClick = { onSave(title.ifBlank { book.name }, author, series, genre, publisher, readingStatus, selectedCollectionIds.toSet()) }, enabled = title.isNotBlank()) { Text("Save") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     )
+}
+
+
+@Composable
+fun TrackReadingSession(bookId: Long, database: LibraryDatabase) {
+    val context = LocalContext.current
+    val lifecycleOwner = context as? LifecycleOwner ?: return
+    DisposableEffect(bookId, lifecycleOwner) {
+        var sessionStartedAt = 0L
+        var sessionStartedElapsed = 0L
+        fun finishSession() {
+            if (sessionStartedAt != 0L) {
+                val seconds = ((android.os.SystemClock.elapsedRealtime() - sessionStartedElapsed) / 1000L).coerceAtLeast(1L)
+                database.recordReadingSession(bookId, sessionStartedAt, seconds)
+                sessionStartedAt = 0L
+                sessionStartedElapsed = 0L
+            }
+        }
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START -> {
+                    if (sessionStartedAt == 0L) {
+                        sessionStartedAt = System.currentTimeMillis()
+                        sessionStartedElapsed = android.os.SystemClock.elapsedRealtime()
+                    }
+                }
+                Lifecycle.Event.ON_STOP -> finishSession()
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+            sessionStartedAt = System.currentTimeMillis()
+            sessionStartedElapsed = android.os.SystemClock.elapsedRealtime()
+        }
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            finishSession()
+        }
+    }
 }
