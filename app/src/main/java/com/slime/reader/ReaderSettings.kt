@@ -56,4 +56,8 @@ class ReaderSettings(context: Context) {
         get() = preferences.getString("epub_alignment", "start") ?: "start"
         set(value) { preferences.edit().putString("epub_alignment", value).apply() }
 
+    var epubVerticalText: String
+        get() = preferences.getString("epub_vertical_text", "auto") ?: "auto"
+        set(value) { preferences.edit().putString("epub_vertical_text", value).apply() }
+
 }
