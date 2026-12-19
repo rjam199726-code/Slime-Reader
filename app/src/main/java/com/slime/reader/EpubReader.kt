@@ -135,6 +135,7 @@ fun EpubReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
     var showAnnotations by remember(book.id) { mutableStateOf(false) }
     var showVocabulary by remember(book.id) { mutableStateOf(false) }
     var showTranslation by remember(book.id) { mutableStateOf(false) }
+    var showReaderToolbar by remember(book.id) { mutableStateOf(true) }
     var translationSelection by remember(book.id) { mutableStateOf("") }
 
     val loadResult by produceState<EpubLoadResult?>(initialValue = null, key1 = book.id) {
@@ -175,13 +176,14 @@ fun EpubReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
     }
 
     Column(Modifier.fillMaxSize()) {
-        Surface(shadowElevation = 2.dp) {
+        if (showReaderToolbar) Surface(shadowElevation = 2.dp) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Back to library") }
                 Text(book.name, Modifier.weight(1f), maxLines = 1, fontWeight = FontWeight.SemiBold)
                 IconButton(onClick = { showAnnotations = true }) { Icon(Icons.Default.Bookmarks, "Highlights, bookmarks and notes") }
                 IconButton(onClick = { showVocabulary = true }) { Icon(Icons.Default.Translate, "Vocabulary and translations") }
                 IconButton(onClick = { showAppearance = true }) { Icon(Icons.Default.Tune, "Reading appearance") }
+                TextButton(onClick = { showReaderToolbar = false }) { Text("Hide") }
                 IconButton(
                     onClick = { showContents = true },
                     enabled = loadResult?.publication?.tableOfContents?.isNotEmpty() == true
@@ -295,8 +297,9 @@ fun EpubReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
                             selectionActionModeCallback = selectionCallback
                         )
                     )
+                Box(Modifier.weight(1f).fillMaxWidth()) {
                 AndroidFragment<EpubNavigatorFragment>(
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    modifier = Modifier.fillMaxSize(),
                     onUpdate = { fragment ->
                         navigator = fragment
                         readerScope.launch {
@@ -319,6 +322,12 @@ fun EpubReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
                         }
                     }
                 )
+                if (!showReaderToolbar) {
+                    Surface(Modifier.align(Alignment.TopEnd).padding(8.dp), shadowElevation = 4.dp, shape = MaterialTheme.shapes.large) {
+                        TextButton(onClick = { showReaderToolbar = true }) { Text("Show controls") }
+                    }
+                }
+                }
             }
         }
     }
