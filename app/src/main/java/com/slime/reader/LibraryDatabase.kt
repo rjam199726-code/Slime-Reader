@@ -7,11 +7,12 @@ import android.database.sqlite.SQLiteOpenHelper
 
 data class CollectionRecord(val id: Long, val name: String)
 data class BookAnnotation(val id: Long, val bookId: Long, val type: String, val content: String, val location: String, val createdAt: Long)
+data class VocabularyEntry(val id: Long, val word: String, val definition: String, val translation: String, val sourceLanguage: String, val targetLanguage: String, val example: String, val bookTitle: String, val createdAt: Long)
 data class ReadingStats(val totalSeconds: Long, val sessionCount: Int, val booksOpened: Int, val finishedBooks: Int)
 
 data class BookRecord(val id: Long, val name: String, val uri: String, val format: String, val coverUri: String?, val author: String, val series: String, val genre: String, val publisher: String, val readingStatus: String, val progressPercent: Int, val lastReadAt: Long)
 
-class LibraryDatabase(context: Context) : SQLiteOpenHelper(context.applicationContext, "slime_reader.db", null, 10) {
+class LibraryDatabase(context: Context) : SQLiteOpenHelper(context.applicationContext, "slime_reader.db", null, 11) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE books (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, uri TEXT NOT NULL UNIQUE, format TEXT NOT NULL)")
         db.execSQL("CREATE TABLE reading_progress (book_id INTEGER PRIMARY KEY, scroll_px INTEGER NOT NULL DEFAULT 0, FOREIGN KEY(book_id) REFERENCES books(id) ON DELETE CASCADE)")
@@ -27,6 +28,7 @@ class LibraryDatabase(context: Context) : SQLiteOpenHelper(context.applicationCo
         db.execSQL("CREATE TABLE reading_sessions (id INTEGER PRIMARY KEY AUTOINCREMENT, book_id INTEGER NOT NULL, started_at INTEGER NOT NULL, duration_seconds INTEGER NOT NULL, FOREIGN KEY(book_id) REFERENCES books(id) ON DELETE CASCADE)")
         db.execSQL("CREATE TABLE book_progress (book_id INTEGER PRIMARY KEY, progress_percent INTEGER NOT NULL DEFAULT 0, last_read_at INTEGER NOT NULL DEFAULT 0, FOREIGN KEY(book_id) REFERENCES books(id) ON DELETE CASCADE)")
         db.execSQL("CREATE TABLE annotations (id INTEGER PRIMARY KEY AUTOINCREMENT, book_id INTEGER NOT NULL, type TEXT NOT NULL, content TEXT NOT NULL DEFAULT '', location TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL, FOREIGN KEY(book_id) REFERENCES books(id) ON DELETE CASCADE)")
+        db.execSQL("CREATE TABLE vocabulary (id INTEGER PRIMARY KEY AUTOINCREMENT, word TEXT NOT NULL, definition TEXT NOT NULL DEFAULT '', translation TEXT NOT NULL DEFAULT '', source_language TEXT NOT NULL DEFAULT '', target_language TEXT NOT NULL DEFAULT '', example TEXT NOT NULL DEFAULT '', book_title TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL)")
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -53,6 +55,7 @@ class LibraryDatabase(context: Context) : SQLiteOpenHelper(context.applicationCo
         }
         if (oldVersion < 9) db.execSQL("CREATE TABLE book_progress (book_id INTEGER PRIMARY KEY, progress_percent INTEGER NOT NULL DEFAULT 0, last_read_at INTEGER NOT NULL DEFAULT 0, FOREIGN KEY(book_id) REFERENCES books(id) ON DELETE CASCADE)")
         if (oldVersion < 10) db.execSQL("CREATE TABLE annotations (id INTEGER PRIMARY KEY AUTOINCREMENT, book_id INTEGER NOT NULL, type TEXT NOT NULL, content TEXT NOT NULL DEFAULT '', location TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL, FOREIGN KEY(book_id) REFERENCES books(id) ON DELETE CASCADE)")
+        if (oldVersion < 11) db.execSQL("CREATE TABLE vocabulary (id INTEGER PRIMARY KEY AUTOINCREMENT, word TEXT NOT NULL, definition TEXT NOT NULL DEFAULT '', translation TEXT NOT NULL DEFAULT '', source_language TEXT NOT NULL DEFAULT '', target_language TEXT NOT NULL DEFAULT '', example TEXT NOT NULL DEFAULT '', book_title TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL)")
     }
 
     fun getEpubLocator(bookId: Long): String? {
@@ -187,6 +190,28 @@ class LibraryDatabase(context: Context) : SQLiteOpenHelper(context.applicationCo
         readableDatabase.rawQuery("SELECT COALESCE(SUM(duration_seconds), 0) FROM reading_sessions WHERE book_id = ?", arrayOf(bookId.toString())).use { cursor ->
             return if (cursor.moveToFirst()) cursor.getLong(0) else 0L
         }
+    }
+
+    fun getVocabulary(): List<VocabularyEntry> {
+        val result = mutableListOf<VocabularyEntry>()
+        readableDatabase.query("vocabulary", arrayOf("id", "word", "definition", "translation", "source_language", "target_language", "example", "book_title", "created_at"), null, null, null, null, "word COLLATE NOCASE ASC").use { cursor ->
+            while (cursor.moveToNext()) result += VocabularyEntry(cursor.getLong(0), cursor.getString(1), cursor.getString(2), cursor.getString(3), cursor.getString(4), cursor.getString(5), cursor.getString(6), cursor.getString(7), cursor.getLong(8))
+        }
+        return result
+    }
+
+    fun addVocabulary(word: String, definition: String, translation: String, sourceLanguage: String, targetLanguage: String, example: String, bookTitle: String): Long {
+        val values = ContentValues().apply {
+            put("word", word.trim()); put("definition", definition.trim()); put("translation", translation.trim())
+            put("source_language", sourceLanguage.trim()); put("target_language", targetLanguage.trim())
+            put("example", example.trim()); put("book_title", bookTitle.trim())
+            put("created_at", System.currentTimeMillis() / 1000L)
+        }
+        return writableDatabase.insert("vocabulary", null, values)
+    }
+
+    fun deleteVocabulary(id: Long) {
+        writableDatabase.delete("vocabulary", "id = ?", arrayOf(id.toString()))
     }
 
     fun getAnnotations(bookId: Long): List<BookAnnotation> {
