@@ -2,6 +2,19 @@
 
 An Android-first, local-first ebook reader project.
 
+## Alpha 1.3 status
+
+Alpha 1.3 adds basic library organization:
+- Reading status for each book: Want to Read, Currently Reading, or Finished
+- Reading status is stored in SQLite and remains after app restarts
+- Sort the library by recently added, title, author, or series
+- Filter the library by EPUB, PDF or TXT format
+- Filter the library by reading status
+- Search matches book title, author, series and genre
+- Existing metadata editor now includes reading status
+
+The database is upgraded to version 6. Existing books are assigned the default status "Want to Read" during migration. These changes have not yet been compiled or device-tested.
+
 ## Alpha 1.2 status
 
 Alpha 1.2 expands the library experience:
