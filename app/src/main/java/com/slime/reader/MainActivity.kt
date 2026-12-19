@@ -835,7 +835,14 @@ fun VocabularyDialog(database: LibraryDatabase, bookTitle: String = "", onDismis
                             if (word.isNotBlank()) context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse("https://en.wiktionary.org/wiki/" + Uri.encode(word))))
                         }, enabled = word.isNotBlank(), modifier = Modifier.weight(1f)) { Text("Dictionary") }
                         OutlinedButton(onClick = {
-                            if (word.isNotBlank()) context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse("https://translate.google.com/?sl=auto&tl=en&text=" + Uri.encode(word) + "&op=translate")))
+                            if (word.isNotBlank()) {
+                                val targetCode = when (targetLanguage.trim().lowercase()) {
+                                    "english" -> "en"; "japanese" -> "ja"; "korean" -> "ko"; "mandarin", "chinese" -> "zh-CN"
+                                    "spanish" -> "es"; "french" -> "fr"; "german" -> "de"; "italian" -> "it"; "portuguese" -> "pt"
+                                    else -> targetLanguage.trim()
+                                }
+                                context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse("https://translate.google.com/?sl=auto&tl=" + Uri.encode(targetCode) + "&text=" + Uri.encode(word) + "&op=translate")))
+                            }
                         }, enabled = word.isNotBlank(), modifier = Modifier.weight(1f)) { Text("Translate") }
                     }
                     Button(onClick = {
