@@ -94,7 +94,8 @@ private fun createEpubPreferences(
     theme: String,
     lineHeight: Float,
     margins: Float,
-    alignment: String
+    alignment: String,
+    verticalText: Boolean?
 ): EpubPreferences = EpubPreferences(
     fontFamily = when (fontFamily) {
         "sans" -> ReadiumFontFamily.SANS_SERIF
@@ -111,7 +112,8 @@ private fun createEpubPreferences(
         "dark" -> ReadiumTheme.DARK
         else -> ReadiumTheme.LIGHT
     },
-    publisherStyles = false
+    publisherStyles = false,
+    verticalText = verticalText
 )
 
 @OptIn(ExperimentalReadiumApi::class, ExperimentalMaterial3Api::class)
@@ -133,6 +135,7 @@ fun EpubReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
     var lineHeight by remember(book.id) { mutableFloatStateOf(readerSettings.epubLineHeight) }
     var margins by remember(book.id) { mutableFloatStateOf(readerSettings.epubMargins) }
     var alignment by remember(book.id) { mutableStateOf(readerSettings.epubAlignment) }
+    var verticalText by remember(book.id) { mutableStateOf(readerSettings.epubVerticalText) }
     var showAppearance by remember(book.id) { mutableStateOf(false) }
     var showAnnotations by remember(book.id) { mutableStateOf(false) }
     var showVocabulary by remember(book.id) { mutableStateOf(false) }
@@ -171,9 +174,9 @@ fun EpubReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
     var showContents by remember(book.id) { mutableStateOf(false) }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
-    LaunchedEffect(navigator, fontSize, fontFamily, theme, lineHeight, margins, alignment) {
+    LaunchedEffect(navigator, fontSize, fontFamily, theme, lineHeight, margins, alignment, verticalText) {
         navigator?.submitPreferences(
-            createEpubPreferences(fontSize, fontFamily, theme, lineHeight, margins, alignment)
+            createEpubPreferences(fontSize, fontFamily, theme, lineHeight, margins, alignment, verticalText.takeUnless { it == "auto" }?.toBoolean())
         )
     }
 
@@ -292,7 +295,7 @@ fun EpubReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
                 activity.supportFragmentManager.fragmentFactory =
                     navigatorFactory.createFragmentFactory(
                         initialLocator = savedLocator,
-                        initialPreferences = createEpubPreferences(fontSize, fontFamily, theme, lineHeight, margins, alignment),
+                        initialPreferences = createEpubPreferences(fontSize, fontFamily, theme, lineHeight, margins, alignment, verticalText.takeUnless { it == "auto" }?.toBoolean()),
                         listener = null,
                         paginationListener = paginationListener,
                         configuration = EpubNavigatorFragment.Configuration(
@@ -400,6 +403,13 @@ fun EpubReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
                         margins = it
                         readerSettings.epubMargins = it
                     }, valueRange = 0.5f..2.0f)
+                    Text("Writing direction")
+                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        TextButton(onClick = { verticalText = "auto"; readerSettings.epubVerticalText = verticalText }) { Text("Auto") }
+                        TextButton(onClick = { verticalText = "vertical"; readerSettings.epubVerticalText = verticalText }) { Text("Vertical") }
+                        TextButton(onClick = { verticalText = "horizontal"; readerSettings.epubVerticalText = verticalText }) { Text("Horizontal") }
+                    }
+                    Text("Auto follows the EPUB language. Vertical is recommended for Japanese light novels.")
                     Text("Text alignment")
                     Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                         TextButton(onClick = { alignment = "start"; readerSettings.epubAlignment = alignment }) { Text("Left") }
