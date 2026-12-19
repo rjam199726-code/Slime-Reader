@@ -10,8 +10,8 @@ android {
         applicationId = "com.slime.reader"
         minSdk = 26
         targetSdk = 35
-        versionCode = 20
-        versionName = "1.10.0-alpha"
+        versionCode = 21
+        versionName = "1.11.0-alpha"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -33,6 +33,8 @@ dependencies {
     implementation("org.readium.kotlin-toolkit:readium-shared:3.0.0")
     implementation("org.readium.kotlin-toolkit:readium-streamer:3.0.0")
     implementation("org.readium.kotlin-toolkit:readium-navigator:3.0.0")
+    implementation("com.google.mlkit:translate:17.0.3")
+    implementation("com.google.mlkit:language-id:17.0.6")
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
