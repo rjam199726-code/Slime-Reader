@@ -131,7 +131,7 @@ These TXT controls apply only to TXT books. EPUB now has its own independent app
 - EPUB reading locations are saved as Readium Locators in SQLite and restored when reopening a book
 - Java 17 compile options and core-library desugaring configured for Readium
 
-**Important:** The EPUB reader, EPUB appearance integration and table-of-contents integration have not yet been compiled or device-tested. EPUB continuous-scroll progress callbacks need device verification. PDF zoom and continuous multi-page reading, PDF appearance settings, highlights, bookmarks, notes, metadata extraction, imported custom fonts, drawing, translation, dictionary, TTS, additional formats and synchronization are not implemented yet.
+**Important:** The EPUB reader, EPUB appearance integration and table-of-contents integration have not yet been compiled or device-tested. EPUB continuous-scroll progress callbacks need device verification. PDF zoom and continuous multi-page reading, PDF appearance settings, automatic text-selection highlights, annotation jump-back, metadata extraction, imported custom fonts, drawing, translation, dictionary, TTS, additional formats and synchronization are not implemented yet.
 
 ## Open in Android Studio
 
@@ -156,4 +156,4 @@ The project currently uses Android Gradle Plugin 8.7.3 and Kotlin 2.0.21. Readiu
 
 App name: Slime Reader  
 Application ID: `com.slime.reader`  
-Version: `1.6.0-alpha`
+Version: `1.7.0-alpha`
