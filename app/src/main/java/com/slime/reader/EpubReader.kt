@@ -323,9 +323,10 @@ fun EpubReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
                     }
                 )
                 if (!showReaderToolbar) {
-                    Surface(Modifier.align(Alignment.TopEnd).padding(8.dp), shadowElevation = 4.dp, shape = MaterialTheme.shapes.large) {
-                        TextButton(onClick = { showReaderToolbar = true }) { Text("Show controls") }
-                    }
+                    Box(
+                        Modifier.align(Alignment.TopCenter).fillMaxWidth().height(24.dp)
+                            .clickable { showReaderToolbar = true }
+                    )
                 }
                 }
             }
