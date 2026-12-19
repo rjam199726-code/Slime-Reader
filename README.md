@@ -142,7 +142,7 @@ These TXT controls apply only to TXT books. EPUB now has its own independent app
 - EPUB reading locations are saved as Readium Locators in SQLite and restored when reopening a book
 - Java 17 compile options and core-library desugaring configured for Readium
 
-**Important:** The EPUB reader, EPUB appearance integration and table-of-contents integration have not yet been compiled or device-tested. EPUB continuous-scroll progress callbacks need device verification. PDF zoom and continuous multi-page reading, PDF appearance settings, automatic text-selection highlights, annotation jump-back, metadata extraction, imported custom fonts, drawing, translation, dictionary, TTS, additional formats and synchronization are not implemented yet.
+**Important:** The EPUB reader, EPUB appearance integration and table-of-contents integration have not yet been compiled or device-tested. EPUB continuous-scroll progress callbacks need device verification. PDF zoom and continuous multi-page reading, PDF appearance settings, PDF text-selection highlights, annotation jump-back, metadata extraction, imported custom fonts, drawing tools, built-in dictionary/translation services, TTS, additional formats and synchronization are not implemented yet. EPUB and TXT currently provide selection-based Google Translate shortcuts, not an offline translation engine.
 
 ## Open in Android Studio
 
