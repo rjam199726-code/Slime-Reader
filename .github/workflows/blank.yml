@@ -75,7 +75,7 @@ jobs:
           name: Slime Reader 1.8.0-alpha (Build #${{ github.run_number }})
           body: |
             Built from main commit ${{ steps.source.outputs.sha }}.
-            Version checks passed for 1.8.0-alpha (version code 17).
+            Version checks passed for 1.8.0-alpha (version code 18).
             The APK and build-info.txt are attached below.
           draft: true
           prerelease: true
