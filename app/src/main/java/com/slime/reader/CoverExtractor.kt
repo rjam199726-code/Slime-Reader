@@ -8,7 +8,8 @@ import java.io.File
 import java.util.zip.ZipFile
 
 object CoverExtractor {
-    fun createCover(context: Context, uri: Uri, extension: String): Uri? {\n        return try {
+    fun createCover(context: Context, uri: Uri, extension: String): Uri? {
+        return try {
         val output = File(context.cacheDir, "cover_${uri.toString().hashCode()}.jpg")
         if (output.exists()) return Uri.fromFile(output)
         when (extension) {
@@ -28,7 +29,8 @@ object CoverExtractor {
             "epub" -> extractEpub(context, uri, output)
             else -> null
         }
-    } catch (_: Exception) { null }
+        } catch (_: Exception) { null }
+    }
 
     private fun extractEpub(context: Context, uri: Uri, output: File): Uri? {
         val temp = File(context.cacheDir, "epub_${uri.toString().hashCode()}.zip")
