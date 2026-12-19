@@ -134,6 +134,8 @@ fun EpubReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
     var showAppearance by remember(book.id) { mutableStateOf(false) }
     var showAnnotations by remember(book.id) { mutableStateOf(false) }
     var showVocabulary by remember(book.id) { mutableStateOf(false) }
+    var showTranslation by remember(book.id) { mutableStateOf(false) }
+    var translationSelection by remember(book.id) { mutableStateOf("") }
 
     val loadResult by produceState<EpubLoadResult?>(initialValue = null, key1 = book.id) {
         value = withContext(Dispatchers.IO) {
@@ -267,8 +269,8 @@ fun EpubReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
                                         Toast.makeText(context, "$label highlight saved", Toast.LENGTH_SHORT).show()
                                     }
                                     104 -> {
-                                        val translateUrl = "https://translate.google.com/?sl=auto&tl=en&text=" + android.net.Uri.encode(selectedText) + "&op=translate"
-                                        context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(translateUrl)))
+                                        translationSelection = selectedText
+                                        showTranslation = true
                                         activeNavigator.clearSelection()
                                     }
                                     105 -> {
@@ -323,6 +325,7 @@ fun EpubReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
 
     if (showAnnotations) BookAnnotationsDialog(book, database, "Saved EPUB reading location", onDismiss = { showAnnotations = false })
     if (showVocabulary) VocabularyDialog(database, book.name, onDismiss = { showVocabulary = false })
+    if (showTranslation) TranslationDialog(translationSelection, onDismiss = { showTranslation = false })
 
     if (showContents) {
         val publication = loadResult?.publication
