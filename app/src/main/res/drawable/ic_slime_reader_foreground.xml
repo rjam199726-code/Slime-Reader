@@ -1,1 +1,23 @@
-<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108"><path android:fillColor="#F5A6D7" android:pathData="M54,15 C34,15 22,30 22,52 C22,70 31,84 43,88 C47,90 61,90 65,88 C77,84 86,70 86,52 C86,30 74,15 54,15 Z"/><path android:fillColor="#FFFFFF" android:pathData="M35,30 C40,23 49,21 55,23 C47,25 43,30 40,37 C37,39 33,36 35,30 Z"/><path android:fillColor="#4A244A" android:pathData="M40,48 C36,48 34,52 35,57 C36,62 42,63 44,58 C46,53 44,48 40,48 Z M68,48 C64,48 62,52 63,57 C64,62 70,63 72,58 C74,53 72,48 68,48 Z"/><path android:fillColor="#FFFFFF" android:pathData="M39,50 C37,50 37,52 38,54 C40,55 41,52 39,50 Z M67,50 C65,50 65,52 66,54 C68,55 69,52 67,50 Z"/><path android:fillColor="#5A326B" android:pathData="M24,69 L52,61 L84,69 L80,86 L54,94 L28,86 Z"/><path android:fillColor="#FFF3FA" android:pathData="M25,68 L53,61 L53,86 L29,81 Z M55,61 L83,68 L79,81 L55,86 Z"/><path android:fillColor="#B9579B" android:pathData="M53,62 L55,62 L55,87 L53,87 Z"/></vector>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Glossy pink slime mascot -->
+    <path android:fillColor="#FF8BCB" android:pathData="M54,12 C35,12 21,27 18,49 C15,70 27,88 43,92 C50,95 58,95 65,92 C81,88 93,70 90,49 C87,27 73,12 54,12 Z"/>
+    <path android:fillColor="#FFD7ED" android:pathData="M31,31 C36,20 47,17 55,19 C45,22 39,29 36,39 C32,41 28,37 31,31 Z"/>
+    <path android:fillColor="#FFFFFF" android:pathData="M34,28 C39,22 45,20 50,21 C43,24 39,29 36,35 C33,36 31,32 34,28 Z"/>
+    <!-- Glasses frames -->
+    <path android:fillColor="#00000000" android:strokeColor="#35172F" android:strokeWidth="4.5" android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M19,47 C19,43 22,41 27,41 L42,41 C49,41 52,45 52,52 C52,63 47,69 36,69 C25,69 19,63 19,53 Z M56,52 C56,45 59,41 66,41 L81,41 C86,41 89,43 89,47 L89,53 C89,63 83,69 72,69 C61,69 56,63 56,52 Z M52,49 C53,47 55,47 56,49"/>
+    <!-- Eyes -->
+    <path android:fillColor="#4B2345" android:pathData="M35,48 C30,48 28,53 29,58 C30,64 36,65 39,60 C42,55 40,48 35,48 Z M73,48 C68,48 66,53 67,58 C68,64 74,65 77,60 C80,55 78,48 73,48 Z"/>
+    <path android:fillColor="#FFFFFF" android:pathData="M34,50 C32,50 32,53 34,54 C36,55 37,52 34,50 Z M72,50 C70,50 70,53 72,54 C74,55 75,52 72,50 Z"/>
+    <!-- Tiny smile and blush -->
+    <path android:fillColor="#00000000" android:strokeColor="#542044" android:strokeWidth="2.5" android:strokeLineCap="round" android:pathData="M46,72 C49,77 53,77 54,73 C56,77 60,77 63,72"/>
+    <path android:fillColor="#F56BAE" android:pathData="M22,66 C27,63 32,65 34,69 C30,73 25,73 22,66 Z M74,69 C76,65 81,63 86,66 C83,73 78,73 74,69 Z"/>
+    <!-- Open plum book -->
+    <path android:fillColor="#542344" android:pathData="M15,77 C28,72 42,75 53,83 L53,99 C41,91 27,90 17,94 Z M55,83 C66,75 80,72 93,77 L91,94 C81,90 67,91 55,99 Z"/>
+    <path android:fillColor="#FFF5FB" android:pathData="M19,79 C31,76 43,79 52,86 L52,94 C41,87 29,85 19,88 Z M56,86 C65,79 77,76 89,79 L89,88 C79,85 67,87 56,94 Z"/>
+    <path android:fillColor="#D66BA8" android:pathData="M52,84 L56,84 L56,99 L52,99 Z"/>
+</vector>
