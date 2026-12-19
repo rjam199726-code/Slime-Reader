@@ -2,6 +2,22 @@
 
 An Android-first, local-first ebook reader project.
 
+## Alpha 1.11 status
+
+Alpha 1.11 replaces the external Google Translate handoff with in-app, on-device translation for selected EPUB and TXT text:
+- The reader opens a translation dialog without leaving Slime Reader
+- ML Kit identifies the selected text's source language automatically
+- Choose a target language from English, Japanese, Korean, Simplified Chinese, Spanish, French, German, Italian, Portuguese, Russian, Arabic and Hindi
+- Translation models download on first use; once downloaded, those language pairs can translate on-device without an internet connection
+- The APK requests internet access only so ML Kit can download language models
+- Translation depends on Google's supported on-device language pairs; unsupported or undetected source languages show an in-app message
+
+This feature has been added to the source but has not yet been compiled or tested on a device. Version 1.11.0-alpha uses version code 21.
+
+# Slime Reader
+
+An Android-first, local-first ebook reader project.
+
 ## Alpha 1.8 status
 
 Alpha 1.8 adds a local vocabulary notebook:
