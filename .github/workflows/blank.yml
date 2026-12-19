@@ -9,6 +9,8 @@ on:
       - .github/workflows/blank.yml
       - app/src/main/java/com/slime/reader/MainActivity.kt
       - app/src/main/java/com/slime/reader/EpubReader.kt
+      - app/src/main/res/drawable/ic_slime_reader_foreground.xml
+      - app/src/main/res/drawable/ic_slime_reader_background.xml
   workflow_dispatch:
 
 permissions:
