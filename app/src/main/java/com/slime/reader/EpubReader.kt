@@ -12,6 +12,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.MenuBook
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -19,12 +20,15 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -42,6 +46,11 @@ import org.json.JSONObject
 import org.readium.r2.navigator.epub.EpubDefaults
 import org.readium.r2.navigator.epub.EpubNavigatorFactory
 import org.readium.r2.navigator.epub.EpubNavigatorFragment
+import org.readium.r2.navigator.epub.EpubPreferences
+import org.readium.r2.navigator.preferences.Color as ReadiumColor
+import org.readium.r2.navigator.preferences.FontFamily as ReadiumFontFamily
+import org.readium.r2.navigator.preferences.TextAlign as ReadiumTextAlign
+import org.readium.r2.navigator.preferences.Theme as ReadiumTheme
 import org.readium.r2.shared.ExperimentalReadiumApi
 import org.readium.r2.shared.publication.Link
 import org.readium.r2.shared.publication.Locator
@@ -63,11 +72,47 @@ private fun flattenToc(links: List<Link>, depth: Int = 0): List<TocEntry> =
         listOf(TocEntry(link, title, depth)) + flattenToc(link.children, depth + 1)
     }
 
+@OptIn(ExperimentalReadiumApi::class)
+private fun createEpubPreferences(
+    fontSize: Float,
+    fontFamily: String,
+    theme: String,
+    lineHeight: Float,
+    margins: Float,
+    alignment: String
+): EpubPreferences = EpubPreferences(
+    fontFamily = when (fontFamily) {
+        "sans" -> ReadiumFontFamily.SANS_SERIF
+        "mono" -> ReadiumFontFamily.MONOSPACE
+        "dyslexic" -> ReadiumFontFamily.OPEN_DYSLEXIC
+        else -> ReadiumFontFamily.SERIF
+    },
+    fontSize = fontSize.toDouble(),
+    lineHeight = lineHeight.toDouble(),
+    pageMargins = margins.toDouble(),
+    textAlign = if (alignment == "justify") ReadiumTextAlign.JUSTIFY else ReadiumTextAlign.START,
+    theme = when (theme) {
+        "sepia" -> ReadiumTheme.SEPIA
+        "dark" -> ReadiumTheme.DARK
+        else -> ReadiumTheme.LIGHT
+    },
+    publisherStyles = false
+)
+
 @OptIn(ExperimentalReadiumApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun EpubReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
     val context = LocalContext.current
     val activity = context as? FragmentActivity
+    val readerSettings = remember(context) { ReaderSettings(context) }
+    var fontSize by remember(book.id) { mutableFloatStateOf(readerSettings.epubFontSize) }
+    var fontFamily by remember(book.id) { mutableStateOf(readerSettings.epubFontFamily) }
+    var theme by remember(book.id) { mutableStateOf(readerSettings.epubTheme) }
+    var lineHeight by remember(book.id) { mutableFloatStateOf(readerSettings.epubLineHeight) }
+    var margins by remember(book.id) { mutableFloatStateOf(readerSettings.epubMargins) }
+    var alignment by remember(book.id) { mutableStateOf(readerSettings.epubAlignment) }
+    var showAppearance by remember(book.id) { mutableStateOf(false) }
+
     val loadResult by produceState<EpubLoadResult?>(initialValue = null, key1 = book.id) {
         value = withContext(Dispatchers.IO) {
             try {
@@ -98,11 +143,18 @@ fun EpubReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
     var showContents by remember(book.id) { mutableStateOf(false) }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
+    LaunchedEffect(navigator, fontSize, fontFamily, theme, lineHeight, margins, alignment) {
+        navigator?.submitPreferences(
+            createEpubPreferences(fontSize, fontFamily, theme, lineHeight, margins, alignment)
+        )
+    }
+
     Column(Modifier.fillMaxSize()) {
         Surface(shadowElevation = 2.dp) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Back to library") }
                 Text(book.name, Modifier.weight(1f), maxLines = 1, fontWeight = FontWeight.SemiBold)
+                IconButton(onClick = { showAppearance = true }) { Icon(Icons.Default.Tune, "Reading appearance") }
                 IconButton(
                     onClick = { showContents = true },
                     enabled = loadResult?.publication?.tableOfContents?.isNotEmpty() == true
@@ -146,6 +198,7 @@ fun EpubReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
                 activity.supportFragmentManager.fragmentFactory =
                     navigatorFactory.createFragmentFactory(
                         initialLocator = savedLocator,
+                        initialPreferences = createEpubPreferences(fontSize, fontFamily, theme, lineHeight, margins, alignment),
                         listener = null,
                         paginationListener = paginationListener
                     )
@@ -182,5 +235,50 @@ fun EpubReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
                 }
             }
         }
+    }
+
+    if (showAppearance) {
+        AlertDialog(
+            onDismissRequest = { showAppearance = false },
+            title = { Text("EPUB reading appearance") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Font size: ${(fontSize * 100).toInt()}%")
+                    Slider(value = fontSize, onValueChange = {
+                        fontSize = it
+                        readerSettings.epubFontSize = it
+                    }, valueRange = 0.7f..1.8f)
+                    Text("Font family")
+                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        TextButton(onClick = { fontFamily = "serif"; readerSettings.epubFontFamily = fontFamily }) { Text("Serif") }
+                        TextButton(onClick = { fontFamily = "sans"; readerSettings.epubFontFamily = fontFamily }) { Text("Sans") }
+                        TextButton(onClick = { fontFamily = "mono"; readerSettings.epubFontFamily = fontFamily }) { Text("Mono") }
+                        TextButton(onClick = { fontFamily = "dyslexic"; readerSettings.epubFontFamily = fontFamily }) { Text("Dyslexic") }
+                    }
+                    Text("Reading theme")
+                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        TextButton(onClick = { theme = "light"; readerSettings.epubTheme = theme }) { Text("Light") }
+                        TextButton(onClick = { theme = "sepia"; readerSettings.epubTheme = theme }) { Text("Sepia") }
+                        TextButton(onClick = { theme = "dark"; readerSettings.epubTheme = theme }) { Text("Dark") }
+                    }
+                    Text("Line spacing: ${String.format("%.1f", lineHeight)}")
+                    Slider(value = lineHeight, onValueChange = {
+                        lineHeight = it
+                        readerSettings.epubLineHeight = it
+                    }, valueRange = 1.0f..2.2f)
+                    Text("Page margins: ${String.format("%.1f", margins)}")
+                    Slider(value = margins, onValueChange = {
+                        margins = it
+                        readerSettings.epubMargins = it
+                    }, valueRange = 0.5f..2.0f)
+                    Text("Text alignment")
+                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        TextButton(onClick = { alignment = "start"; readerSettings.epubAlignment = alignment }) { Text("Left") }
+                        TextButton(onClick = { alignment = "justify"; readerSettings.epubAlignment = alignment }) { Text("Justified") }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showAppearance = false }) { Text("Done") } }
+        )
     }
 }
