@@ -54,6 +54,11 @@ fun SlimeReaderApp() {
     val context = LocalContext.current
     val database = remember { LibraryDatabase(context) }
     var books by remember { mutableStateOf(database.getBooks().map { Book(it.id, it.name, Uri.parse(it.uri), it.format, it.coverUri, it.author, it.series, it.genre, it.publisher, it.readingStatus) }) }
+    var collections by remember { mutableStateOf(database.getCollections()) }
+    var activeCollectionId by remember { mutableStateOf<Long?>(null) }
+    var showCollectionDialog by remember { mutableStateOf(false) }
+    var newCollectionName by remember { mutableStateOf("") }
+    var showManageCollections by remember { mutableStateOf(false) }
     var bookToRemove by remember { mutableStateOf<Book?>(null) }
     var query by remember { mutableStateOf("") }
     val readerSettings = remember { ReaderSettings(context) }
@@ -164,10 +169,22 @@ fun SlimeReaderApp() {
                             }
                         }
                     }
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("My shelves", Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                        TextButton(onClick = { showManageCollections = true }) { Text("Manage") }
+                        TextButton(onClick = { showCollectionDialog = true }) { Icon(Icons.Default.Add, null); Text("New") }
+                    }
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(selected = activeCollectionId == null, onClick = { activeCollectionId = null }, label = { Text("All books") })
+                        collections.forEach { shelf ->
+                            FilterChip(selected = activeCollectionId == shelf.id, onClick = { activeCollectionId = shelf.id }, label = { Text(shelf.name) })
+                        }
+                    }
                     val filtered = books.filter { book ->
                         (book.name.contains(query, ignoreCase = true) || book.author.contains(query, ignoreCase = true) || book.series.contains(query, ignoreCase = true) || book.genre.contains(query, ignoreCase = true)) &&
                         (formatFilter == "All formats" || book.format.equals(formatFilter, ignoreCase = true)) &&
-                        (statusFilter == "All statuses" || book.readingStatus == statusFilter)
+                        (statusFilter == "All statuses" || book.readingStatus == statusFilter) &&
+                        (activeCollectionId == null || database.getBookCollectionIds(book.id).contains(activeCollectionId))
                     }
                     val shown = when (sortBy) {
                         "Title" -> filtered.sortedBy { it.name.lowercase() }
@@ -203,9 +220,49 @@ fun SlimeReaderApp() {
                 }
             }
         }
+        if (showCollectionDialog) {
+            AlertDialog(
+                onDismissRequest = { showCollectionDialog = false; newCollectionName = "" },
+                title = { Text("Create a shelf") },
+                text = { OutlinedTextField(newCollectionName, { newCollectionName = it }, label = { Text("Shelf name") }, singleLine = true) },
+                confirmButton = {
+                    TextButton(onClick = {
+                        if (newCollectionName.isNotBlank()) {
+                            database.addCollection(newCollectionName)
+                            collections = database.getCollections()
+                        }
+                        newCollectionName = ""
+                        showCollectionDialog = false
+                    }, enabled = newCollectionName.isNotBlank()) { Text("Create") }
+                },
+                dismissButton = { TextButton(onClick = { showCollectionDialog = false; newCollectionName = "" }) { Text("Cancel") } }
+            )
+        }
+        if (showManageCollections) {
+            AlertDialog(
+                onDismissRequest = { showManageCollections = false },
+                title = { Text("Manage shelves") },
+                text = {
+                    Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        if (collections.isEmpty()) Text("You haven't created any shelves yet.")
+                        collections.forEach { shelf ->
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(shelf.name, Modifier.weight(1f))
+                                IconButton(onClick = {
+                                    database.deleteCollection(shelf.id)
+                                    collections = database.getCollections()
+                                    if (activeCollectionId == shelf.id) activeCollectionId = null
+                                }) { Icon(Icons.Default.DeleteOutline, "Delete shelf") }
+                            }
+                        }
+                    }
+                },
+                confirmButton = { TextButton(onClick = { showManageCollections = false }) { Text("Done") } }
+            )
+        }
         if (editingBook != null) {
-            BookMetadataDialog(editingBook!!, onDismiss = { editingBook = null }) { title, author, series, genre, publisher, readingStatus ->
-                editingBook?.let { database.updateBookMetadata(it.id, title, author, series, genre, publisher); database.updateReadingStatus(it.id, readingStatus) }
+            BookMetadataDialog(editingBook!!, collections, database.getBookCollectionIds(editingBook!!.id), onDismiss = { editingBook = null }) { title, author, series, genre, publisher, readingStatus, collectionIds ->
+                editingBook?.let { database.updateBookMetadata(it.id, title, author, series, genre, publisher); database.updateReadingStatus(it.id, readingStatus); database.setBookCollections(it.id, collectionIds) }
                 books = database.getBooks().map { row -> Book(row.id, row.name, Uri.parse(row.uri), row.format, row.coverUri, row.author, row.series, row.genre, row.publisher, row.readingStatus) }
                 editingBook = null
             }
@@ -519,7 +576,7 @@ private fun scanBookFolder(context: android.content.Context, tree: Uri): List<Ur
     return found
 }
 @Composable
-fun BookMetadataDialog(book: Book, onDismiss: () -> Unit, onSave: (String, String, String, String, String, String) -> Unit) {
+fun BookMetadataDialog(book: Book, collections: List<CollectionRecord>, initialCollectionIds: Set<Long>, onDismiss: () -> Unit, onSave: (String, String, String, String, String, String, Set<Long>) -> Unit) {
     var title by remember(book.id) { mutableStateOf(book.name) }
     var author by remember(book.id) { mutableStateOf(book.author) }
     var series by remember(book.id) { mutableStateOf(book.series) }
@@ -527,6 +584,7 @@ fun BookMetadataDialog(book: Book, onDismiss: () -> Unit, onSave: (String, Strin
     var publisher by remember(book.id) { mutableStateOf(book.publisher) }
     var readingStatus by remember(book.id) { mutableStateOf(book.readingStatus) }
     var statusMenu by remember { mutableStateOf(false) }
+    val selectedCollectionIds = remember(book.id) { mutableStateListOf<Long>().apply { addAll(initialCollectionIds) } }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Edit book details") },
@@ -545,9 +603,21 @@ fun BookMetadataDialog(book: Book, onDismiss: () -> Unit, onSave: (String, Strin
                         }
                     }
                 }
+                if (collections.isNotEmpty()) {
+                    Text("Shelves", fontWeight = FontWeight.SemiBold)
+                    collections.forEach { shelf ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(checked = selectedCollectionIds.contains(shelf.id), onCheckedChange = { checked ->
+                                if (checked) { if (!selectedCollectionIds.contains(shelf.id)) selectedCollectionIds.add(shelf.id) }
+                                else selectedCollectionIds.remove(shelf.id)
+                            })
+                            Text(shelf.name)
+                        }
+                    }
+                }
             }
         },
-        confirmButton = { TextButton(onClick = { onSave(title.ifBlank { book.name }, author, series, genre, publisher, readingStatus) }, enabled = title.isNotBlank()) { Text("Save") } },
+        confirmButton = { TextButton(onClick = { onSave(title.ifBlank { book.name }, author, series, genre, publisher, readingStatus, selectedCollectionIds.toSet()) }, enabled = title.isNotBlank()) { Text("Save") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     )
 }
