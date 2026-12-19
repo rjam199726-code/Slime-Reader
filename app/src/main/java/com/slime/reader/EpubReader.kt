@@ -196,6 +196,7 @@ fun EpubReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
                     object : EpubNavigatorFragment.PaginationListener {
                         override fun onPageChanged(pageIndex: Int, totalPages: Int, locator: Locator) {
                             database.saveEpubLocator(book.id, locator.toJSON().toString())
+                            if (totalPages > 0) database.saveBookProgress(book.id, ((pageIndex + 1) * 100f / totalPages).toInt())
                         }
                     }
                 }
