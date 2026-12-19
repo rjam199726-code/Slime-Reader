@@ -51,7 +51,7 @@ data class Book(val id: Long, val name: String, val uri: Uri, val format: String
 class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        WindowCompat.setDecorFitsSystemWindows(window, true)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
         setContent { SlimeReaderApp() }
     }
 }
@@ -117,7 +117,7 @@ fun SlimeReaderApp() {
     ) else lightColorScheme(
         primary = Color(0xFFB9577B), background = Color(0xFFFFFBFC), surface = Color(0xFFFFF7F9)
     )) {
-        Surface(Modifier.fillMaxSize().navigationBarsPadding()) {
+        Surface(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
             if (selected != null) {
                 if (selected!!.format == "TXT") {
                     TxtReader(book = selected!!, database = database, onBack = { selected = null })
