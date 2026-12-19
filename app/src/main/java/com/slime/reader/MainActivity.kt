@@ -39,7 +39,7 @@ import kotlinx.coroutines.Dispatchers
 import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.withContext
 
-data class Book(val id: Long, val name: String, val uri: Uri, val format: String)
+data class Book(val id: Long, val name: String, val uri: Uri, val format: String, val coverUri: String? = null)
 
 class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -52,7 +52,7 @@ class MainActivity : FragmentActivity() {
 fun SlimeReaderApp() {
     val context = LocalContext.current
     val database = remember { LibraryDatabase(context) }
-    var books by remember { mutableStateOf(database.getBooks().map { Book(it.id, it.name, Uri.parse(it.uri), it.format) }) }
+    var books by remember { mutableStateOf(database.getBooks().map { Book(it.id, it.name, Uri.parse(it.uri), it.format, it.coverUri) }) }
     var bookToRemove by remember { mutableStateOf<Book?>(null) }
     var query by remember { mutableStateOf("") }
     val readerSettings = remember { ReaderSettings(context) }
@@ -79,7 +79,7 @@ fun SlimeReaderApp() {
     ) else lightColorScheme(
         primary = Color(0xFFB9577B), background = Color(0xFFFFFBFC), surface = Color(0xFFFFF7F9)
     )) {
-        Surface(Modifier.fillMaxSize()) {
+        Surface(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
             if (selected != null) {
                 if (selected!!.format == "TXT") {
                     TxtReader(book = selected!!, database = database, onBack = { selected = null })
@@ -91,14 +91,14 @@ fun SlimeReaderApp() {
                     Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                         IconButton(onClick = { selected = null }) { Icon(Icons.Default.ArrowBack, "Back") }
                         Text(selected!!.name, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                        BookCover(selected!!.format, Modifier.fillMaxWidth().height(180.dp))
+                        BookCover(selected!!, Modifier.fillMaxWidth().height(180.dp))
                         Text("This format is not supported by the current reader yet.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Button(onClick = { bookToRemove = selected }) { Icon(Icons.Default.DeleteOutline, null); Spacer(Modifier.width(8.dp)); Text("Remove from library") }
                     }
                 }
             } else {
                 Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
-                    Spacer(Modifier.height(24.dp))
+                    Spacer(Modifier.height(12.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text("SLIME READER", fontSize = 12.sp, letterSpacing = 2.sp, color = MaterialTheme.colorScheme.primary)
@@ -140,7 +140,7 @@ fun SlimeReaderApp() {
                                 ListItem(
                                     headlineContent = { Text(book.name, maxLines = 2) },
                                     supportingContent = { Text(book.format) },
-                                    leadingContent = { BookCover(book.format, Modifier.size(58.dp, 76.dp)) },
+                                    leadingContent = { BookCover(book, Modifier.size(58.dp, 76.dp)) },
                                     modifier = Modifier.clickable { selected = book }
                                 )
                             }
@@ -404,7 +404,7 @@ fun PdfReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
 fun BookCard(book: Book, onClick: () -> Unit) {
     Card(onClick = onClick, shape = RoundedCornerShape(18.dp)) {
         Column(Modifier.fillMaxWidth().padding(12.dp)) {
-            BookCover(book.format, Modifier.fillMaxWidth().height(150.dp))
+            BookCover(book, Modifier.fillMaxWidth().height(150.dp))
             Spacer(Modifier.height(10.dp))
             Text(book.name, fontWeight = FontWeight.SemiBold, maxLines = 2)
             Text(book.format, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
@@ -413,11 +413,19 @@ fun BookCard(book: Book, onClick: () -> Unit) {
 }
 
 @Composable
-fun BookCover(format: String, modifier: Modifier = Modifier) {
+fun BookCover(book: Book, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val bitmap by produceState<Bitmap?>(null, book.coverUri) {
+        value = withContext(Dispatchers.IO) {
+            try { book.coverUri?.let { android.graphics.BitmapFactory.decodeStream(context.contentResolver.openInputStream(Uri.parse(it))) } }
+            catch (_: Exception) { null }
+        }
+    }
     Box(modifier.background(MaterialTheme.colorScheme.primary.copy(alpha = .13f), RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        if (bitmap != null) Image(bitmap!!.asImageBitmap(), "Cover of ${book.name}", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        else Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text("📖", fontSize = 34.sp)
-            Text(format, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+            Text(book.format, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, fontSize = 12.sp)
         }
     }
 }
