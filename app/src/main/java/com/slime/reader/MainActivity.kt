@@ -78,12 +78,7 @@ fun SlimeReaderApp() {
             try {
                 context.contentResolver.takePersistableUriPermission(it, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
             } catch (_: SecurityException) { }
-            val name = it.lastPathSegment?.substringAfterLast('/') ?: "Imported book"
-            val ext = name.substringAfterLast('.', "").lowercase()
-            if (ext in listOf("epub", "pdf", "txt")) {
-                database.addBook(name, it.toString(), ext.uppercase())
-                books = database.getBooks().map { row -> Book(row.id, row.name, Uri.parse(row.uri), row.format) }
-            }
+            importFromFolder(it)
         }
     }
 
