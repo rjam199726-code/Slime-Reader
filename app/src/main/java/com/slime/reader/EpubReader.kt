@@ -246,7 +246,8 @@ fun EpubReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
                 }
                 val navigatorFactory = EpubNavigatorFactory(
                     publication = publication,
-                    // Japanese reflowable EPUBs need paginated columns. Scroll mode treats a horizontal\n                    // swipe as navigation between spine documents, which can skip straight to a chapter.\n                    // The EPUB's spine declares RTL progression; Readium uses it for page-turn order.\n                    configuration = EpubNavigatorFactory.Configuration(defaults = EpubDefaults(scroll = false))
+                    // Vertical CJK text uses horizontal viewport scrolling, not CSS-column pagination.
+                    configuration = EpubNavigatorFactory.Configuration(defaults = EpubDefaults(scroll = verticalScroll))
                 )
                 val selectionCallback = remember(book.id) {
                     object : ActionMode.Callback {
