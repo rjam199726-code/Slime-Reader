@@ -101,6 +101,7 @@ private fun createEpubPreferences(
 @OptIn(ExperimentalReadiumApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun EpubReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
+    TrackReadingSession(book.id, database)
     val context = LocalContext.current
     val activity = context as? FragmentActivity
     val readerSettings = remember(context) { ReaderSettings(context) }
