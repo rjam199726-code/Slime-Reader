@@ -2,6 +2,18 @@
 
 An Android-first, local-first ebook reader project.
 
+## Alpha 1.5 status
+
+Alpha 1.5 adds a local reading-time tracker and a basic statistics dashboard:
+- Reading sessions are recorded for EPUB, PDF and TXT readers
+- Time is counted only while the app is in the foreground and the reader is active
+- Session duration is measured with the monotonic elapsed-realtime clock and saved when the app leaves the foreground or the reader closes
+- The dashboard shows total recorded reading time, session count, distinct books opened and books marked Finished
+- Reading sessions are stored locally in SQLite and removed when their book is removed from the library
+- Database version 8 adds the reading_sessions table; existing library data and reading locations are preserved
+
+Statistics begin accumulating after Alpha 1.5 is installed; earlier reading time cannot be reconstructed. These changes have not yet been compiled or device-tested.
+
 ## Alpha 1.4 status
 
 Alpha 1.4 introduces custom collections (shelves):
