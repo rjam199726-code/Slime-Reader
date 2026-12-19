@@ -25,7 +25,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-data class Book(val name: String, val uri: Uri, val format: String)
+data class Book(val id: Long, val name: String, val uri: Uri, val format: String)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -36,7 +36,10 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun SlimeReaderApp() {
-    var books by remember { mutableStateOf(listOf<Book>()) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val database = remember { LibraryDatabase(context) }
+    var books by remember { mutableStateOf(database.getBooks().map { Book(it.id, it.name, Uri.parse(it.uri), it.format) }) }
+    var bookToRemove by remember { mutableStateOf<Book?>(null) }
     var query by remember { mutableStateOf("") }
     var grid by remember { mutableStateOf(true) }
     var dark by remember { mutableStateOf(false) }
@@ -46,11 +49,14 @@ fun SlimeReaderApp() {
         ActivityResultContracts.OpenDocument()
     ) { uri ->
         uri?.let {
+            try {
+                context.contentResolver.takePersistableUriPermission(it, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            } catch (_: SecurityException) { }
             val name = it.lastPathSegment?.substringAfterLast('/') ?: "Imported book"
             val ext = name.substringAfterLast('.', "").lowercase()
-            val format = ext.uppercase()
             if (ext in listOf("epub", "pdf", "txt")) {
-                books = (books + Book(name, it, format)).distinctBy { b -> b.uri }
+                database.addBook(name, it.toString(), ext.uppercase())
+                books = database.getBooks().map { row -> Book(row.id, row.name, Uri.parse(row.uri), row.format) }
             }
         }
     }
@@ -67,10 +73,14 @@ fun SlimeReaderApp() {
         Surface(Modifier.fillMaxSize()) {
             if (selected != null) {
                 Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    IconButton(onClick = { selected = null }) { Icon(Icons.Default.ArrowBack, "Back") }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = { selected = null }) { Icon(Icons.Default.ArrowBack, "Back") }
+                        Spacer(Modifier.weight(1f))
+                        IconButton(onClick = { bookToRemove = selected }) { Icon(Icons.Default.DeleteOutline, "Remove from library") }
+                    }
                     Text(selected!!.name, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                    Text("Reader integration is the next milestone.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("This alpha currently imports and catalogs EPUB/PDF/TXT files. Actual document rendering, annotations, drawing and translation are not implemented yet.")
+                    Text("This book is saved in your library.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("The library is now stored on this device. Reading and document rendering are the next milestone.")
                 }
             } else {
                 Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
@@ -117,7 +127,7 @@ fun SlimeReaderApp() {
                         }
                     } else if (grid) {
                         LazyVerticalGrid(columns = GridCells.Fixed(2), contentPadding = PaddingValues(bottom = 24.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            items(shown) { book -> BookCard(book) { selected = book } }
+                            items(shown, key = { it.id }) { book -> BookCard(book) { selected = book } }
                         }
                     } else {
                         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
@@ -133,6 +143,22 @@ fun SlimeReaderApp() {
                     }
                 }
             }
+        }
+        if (bookToRemove != null) {
+            AlertDialog(
+                onDismissRequest = { bookToRemove = null },
+                title = { Text("Remove this book?") },
+                text = { Text("The original file will not be deleted. Only its library entry will be removed.") },
+                confirmButton = {
+                    TextButton(onClick = {
+                        bookToRemove?.let { database.removeBook(it.id) }
+                        books = database.getBooks().map { row -> Book(row.id, row.name, Uri.parse(row.uri), row.format) }
+                        selected = null
+                        bookToRemove = null
+                    }) { Text("Remove") }
+                },
+                dismissButton = { TextButton(onClick = { bookToRemove = null }) { Text("Cancel") } }
+            )
         }
     }
 }
