@@ -10,8 +10,8 @@ android {
         applicationId = "com.slime.reader"
         minSdk = 26
         targetSdk = 35
-        versionCode = 21
-        versionName = "1.11.0-alpha"
+        versionCode = 22
+        versionName = "1.12.0-alpha"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
