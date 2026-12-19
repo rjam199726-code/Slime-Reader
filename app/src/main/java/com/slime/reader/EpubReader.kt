@@ -98,7 +98,8 @@ private fun createEpubPreferences(
     lineHeight: Float,
     margins: Float,
     alignment: String,
-    verticalText: Boolean?
+    verticalText: Boolean?,
+    verticalScroll: Boolean
 ): EpubPreferences = EpubPreferences(
     fontFamily = when (fontFamily) {
         "sans" -> ReadiumFontFamily.SANS_SERIF
@@ -117,7 +118,8 @@ private fun createEpubPreferences(
     },
     // Preserve the EPUB's own layout CSS (especially vertical Japanese typography).
     publisherStyles = true,
-    verticalText = verticalText
+    verticalText = verticalText,
+    scroll = verticalScroll
 )
 
 @OptIn(ExperimentalReadiumApi::class, ExperimentalMaterial3Api::class)
@@ -178,9 +180,20 @@ fun EpubReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
     var showContents by remember(book.id) { mutableStateOf(false) }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
-    LaunchedEffect(navigator, fontSize, fontFamily, theme, lineHeight, margins, alignment, verticalText) {
+    val publicationLanguages = loadResult?.publication?.metadata?.languages.orEmpty()
+    // Readium's CSS-column pagination cannot paginate vertical-rl text horizontally.
+    // For Japanese/Chinese auto-detection, use its fixed-viewport horizontal scrolling mode.
+    val verticalScroll = when (verticalText) {
+        "vertical" -> true
+        "horizontal" -> false
+        else -> publicationLanguages.any { language ->
+            language.substringBefore('-').lowercase() in setOf("ja", "zh")
+        }
+    }
+
+    LaunchedEffect(navigator, fontSize, fontFamily, theme, lineHeight, margins, alignment, verticalText, verticalScroll) {
         navigator?.submitPreferences(
-            createEpubPreferences(fontSize, fontFamily, theme, lineHeight, margins, alignment, verticalText.takeUnless { it == "auto" }?.toBoolean())
+            createEpubPreferences(fontSize, fontFamily, theme, lineHeight, margins, alignment, verticalText.takeUnless { it == "auto" }?.toBoolean(), verticalScroll)
         )
     }
 
@@ -300,7 +313,7 @@ fun EpubReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
                 activity.supportFragmentManager.fragmentFactory =
                     navigatorFactory.createFragmentFactory(
                         initialLocator = savedLocator,
-                        initialPreferences = createEpubPreferences(fontSize, fontFamily, theme, lineHeight, margins, alignment, verticalText.takeUnless { it == "auto" }?.toBoolean()),
+                        initialPreferences = createEpubPreferences(fontSize, fontFamily, theme, lineHeight, margins, alignment, verticalText.takeUnless { it == "auto" }?.toBoolean(), verticalScroll),
                         listener = null,
                         paginationListener = paginationListener,
                         configuration = EpubNavigatorFragment.Configuration(
