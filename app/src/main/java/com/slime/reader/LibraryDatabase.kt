@@ -6,10 +6,11 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 
 data class CollectionRecord(val id: Long, val name: String)
+data class ReadingStats(val totalSeconds: Long, val sessionCount: Int, val booksOpened: Int, val finishedBooks: Int)
 
 data class BookRecord(val id: Long, val name: String, val uri: String, val format: String, val coverUri: String?, val author: String, val series: String, val genre: String, val publisher: String, val readingStatus: String)
 
-class LibraryDatabase(context: Context) : SQLiteOpenHelper(context.applicationContext, "slime_reader.db", null, 7) {
+class LibraryDatabase(context: Context) : SQLiteOpenHelper(context.applicationContext, "slime_reader.db", null, 8) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE books (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, uri TEXT NOT NULL UNIQUE, format TEXT NOT NULL)")
         db.execSQL("CREATE TABLE reading_progress (book_id INTEGER PRIMARY KEY, scroll_px INTEGER NOT NULL DEFAULT 0, FOREIGN KEY(book_id) REFERENCES books(id) ON DELETE CASCADE)")
@@ -22,6 +23,7 @@ class LibraryDatabase(context: Context) : SQLiteOpenHelper(context.applicationCo
         db.execSQL("ALTER TABLE books ADD COLUMN reading_status TEXT NOT NULL DEFAULT 'Want to Read'")
         db.execSQL("CREATE TABLE collections (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE)")
         db.execSQL("CREATE TABLE book_collections (book_id INTEGER NOT NULL, collection_id INTEGER NOT NULL, PRIMARY KEY(book_id, collection_id), FOREIGN KEY(book_id) REFERENCES books(id) ON DELETE CASCADE, FOREIGN KEY(collection_id) REFERENCES collections(id) ON DELETE CASCADE)")
+        db.execSQL("CREATE TABLE reading_sessions (id INTEGER PRIMARY KEY AUTOINCREMENT, book_id INTEGER NOT NULL, started_at INTEGER NOT NULL, duration_seconds INTEGER NOT NULL, FOREIGN KEY(book_id) REFERENCES books(id) ON DELETE CASCADE)")
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -42,6 +44,9 @@ class LibraryDatabase(context: Context) : SQLiteOpenHelper(context.applicationCo
         if (oldVersion < 7) {
             db.execSQL("CREATE TABLE collections (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE)")
             db.execSQL("CREATE TABLE book_collections (book_id INTEGER NOT NULL, collection_id INTEGER NOT NULL, PRIMARY KEY(book_id, collection_id), FOREIGN KEY(book_id) REFERENCES books(id) ON DELETE CASCADE, FOREIGN KEY(collection_id) REFERENCES collections(id) ON DELETE CASCADE)")
+        }
+        if (oldVersion < 8) {
+            db.execSQL("CREATE TABLE reading_sessions (id INTEGER PRIMARY KEY AUTOINCREMENT, book_id INTEGER NOT NULL, started_at INTEGER NOT NULL, duration_seconds INTEGER NOT NULL, FOREIGN KEY(book_id) REFERENCES books(id) ON DELETE CASCADE)")
         }
     }
 
@@ -134,7 +139,41 @@ class LibraryDatabase(context: Context) : SQLiteOpenHelper(context.applicationCo
         writableDatabase.insertWithOnConflict("reading_progress", null, values, SQLiteDatabase.CONFLICT_REPLACE)
     }
 
+    fun recordReadingSession(bookId: Long, startedAt: Long, durationSeconds: Long) {
+        if (durationSeconds <= 0) return
+        val values = ContentValues().apply {
+            put("book_id", bookId)
+            put("started_at", startedAt)
+            put("duration_seconds", durationSeconds.coerceAtMost(86400L))
+        }
+        writableDatabase.insert("reading_sessions", null, values)
+    }
+
+    fun getReadingStats(): ReadingStats {
+        var totalSeconds = 0L
+        var sessionCount = 0
+        var booksOpened = 0
+        readableDatabase.rawQuery("SELECT COALESCE(SUM(duration_seconds), 0), COUNT(*), COUNT(DISTINCT book_id) FROM reading_sessions", null).use { cursor ->
+            if (cursor.moveToFirst()) {
+                totalSeconds = cursor.getLong(0)
+                sessionCount = cursor.getInt(1)
+                booksOpened = cursor.getInt(2)
+            }
+        }
+        val finishedBooks = readableDatabase.rawQuery("SELECT COUNT(*) FROM books WHERE reading_status = ?", arrayOf("Finished")).use { cursor ->
+            if (cursor.moveToFirst()) cursor.getInt(0) else 0
+        }
+        return ReadingStats(totalSeconds, sessionCount, booksOpened, finishedBooks)
+    }
+
+    fun getBookReadingSeconds(bookId: Long): Long {
+        readableDatabase.rawQuery("SELECT COALESCE(SUM(duration_seconds), 0) FROM reading_sessions WHERE book_id = ?", arrayOf(bookId.toString())).use { cursor ->
+            return if (cursor.moveToFirst()) cursor.getLong(0) else 0L
+        }
+    }
+
     fun removeBook(id: Long) {
+        writableDatabase.delete("reading_sessions", "book_id = ?", arrayOf(id.toString()))
         writableDatabase.delete("reading_progress", "book_id = ?", arrayOf(id.toString()))
         writableDatabase.delete("epub_progress", "book_id = ?", arrayOf(id.toString()))
         writableDatabase.delete("books", "id = ?", arrayOf(id.toString()))
