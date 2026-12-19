@@ -280,6 +280,8 @@ fun PdfReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
     val context = LocalContext.current
     var pageIndex by remember(book.id) { mutableIntStateOf(database.getProgress(book.id)) }
     var retry by remember { mutableIntStateOf(0) }
+    var showPageJump by remember { mutableStateOf(false) }
+    var requestedPage by remember(book.id) { mutableStateOf("") }
     val pageResult by produceState<PdfPageResult?>(null, book.id, pageIndex, retry) {
         value = withContext(Dispatchers.IO) {
             try {
@@ -354,7 +356,7 @@ fun PdfReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
                         IconButton(onClick = { if (pageIndex > 0) pageIndex-- }, enabled = pageIndex > 0) {
                             Icon(Icons.Default.ChevronLeft, "Previous page")
                         }
-                        Text("Page ${pageIndex + 1} of ${pageResult!!.pageCount}", fontWeight = FontWeight.Medium)
+                        TextButton(onClick = { showPageJump = true }) { Text("Page ${pageIndex + 1} of ${pageResult!!.pageCount}", fontWeight = FontWeight.Medium) }
                         IconButton(
                             onClick = { if (pageIndex < pageResult!!.pageCount - 1) pageIndex++ },
                             enabled = pageIndex < pageResult!!.pageCount - 1
@@ -363,6 +365,38 @@ fun PdfReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
                 }
             }
         }
+    }
+
+    if (showPageJump && pageResult?.pageCount != null) {
+        AlertDialog(
+            onDismissRequest = { showPageJump = false; requestedPage = "" },
+            title = { Text("Go to page") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Enter a page number from 1 to " + pageResult!!.pageCount + ".")
+                    OutlinedTextField(
+                        value = requestedPage,
+                        onValueChange = { requestedPage = it.filter(Char::isDigit).take(6) },
+                        label = { Text("Page number") },
+                        singleLine = true
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val target = requestedPage.toIntOrNull()
+                        if (target != null) pageIndex = (target - 1).coerceIn(0, pageResult!!.pageCount - 1)
+                        showPageJump = false
+                        requestedPage = ""
+                    },
+                    enabled = requestedPage.toIntOrNull()?.let { it in 1..pageResult!!.pageCount } == true
+                ) { Text("Go") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showPageJump = false; requestedPage = "" }) { Text("Cancel") }
+            }
+        )
     }
 }
 
