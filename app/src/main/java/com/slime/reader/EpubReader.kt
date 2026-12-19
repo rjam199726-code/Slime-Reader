@@ -14,6 +14,7 @@ import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -122,6 +123,7 @@ fun EpubReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
     var alignment by remember(book.id) { mutableStateOf(readerSettings.epubAlignment) }
     var showAppearance by remember(book.id) { mutableStateOf(false) }
     var showAnnotations by remember(book.id) { mutableStateOf(false) }
+    var showVocabulary by remember(book.id) { mutableStateOf(false) }
 
     val loadResult by produceState<EpubLoadResult?>(initialValue = null, key1 = book.id) {
         value = withContext(Dispatchers.IO) {
@@ -165,6 +167,7 @@ fun EpubReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
                 IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Back to library") }
                 Text(book.name, Modifier.weight(1f), maxLines = 1, fontWeight = FontWeight.SemiBold)
                 IconButton(onClick = { showAnnotations = true }) { Icon(Icons.Default.Bookmarks, "Highlights, bookmarks and notes") }
+                IconButton(onClick = { showVocabulary = true }) { Icon(Icons.Default.Translate, "Vocabulary and translations") }
                 IconButton(onClick = { showAppearance = true }) { Icon(Icons.Default.Tune, "Reading appearance") }
                 IconButton(
                     onClick = { showContents = true },
@@ -223,6 +226,7 @@ fun EpubReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
     }
 
     if (showAnnotations) BookAnnotationsDialog(book, database, "Saved EPUB reading location", onDismiss = { showAnnotations = false })
+    if (showVocabulary) VocabularyDialog(database, book.name, onDismiss = { showVocabulary = false })
 
     if (showContents) {
         val publication = loadResult?.publication
