@@ -31,7 +31,7 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Verify this is the expected Alpha 1.10 source
+      - name: Verify this is the expected Alpha 1.11 source
         run: |
           grep -Eq 'versionCode = 21' app/build.gradle.kts
           grep -Eq 'versionName = "1.11.0-alpha"' app/build.gradle.kts
