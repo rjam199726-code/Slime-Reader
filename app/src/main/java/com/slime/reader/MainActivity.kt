@@ -4,6 +4,7 @@ import android.net.Uri
 import android.graphics.Bitmap
 import android.graphics.pdf.PdfRenderer
 import android.os.Bundle
+import android.app.Activity
 import androidx.fragment.app.FragmentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -55,6 +56,7 @@ class MainActivity : FragmentActivity() {
 @Composable
 fun SlimeReaderApp() {
     val context = LocalContext.current
+    val window = (context as? Activity)?.window
     val database = remember { LibraryDatabase(context) }
     var books by remember { mutableStateOf(database.getBooks().map { Book(it.id, it.name, Uri.parse(it.uri), it.format, it.coverUri, it.author, it.series, it.genre, it.publisher, it.readingStatus) }) }
     var collections by remember { mutableStateOf(database.getCollections()) }
@@ -100,6 +102,15 @@ fun SlimeReaderApp() {
         }
     }
 
+    SideEffect {
+        window?.statusBarColor = if (dark) android.graphics.Color.rgb(21, 19, 22) else android.graphics.Color.rgb(248, 231, 238)
+        window?.decorView?.let { decor ->
+            val flags = decor.systemUiVisibility
+            decor.systemUiVisibility = if (dark) flags and android.view.View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR.inv()
+                else flags or android.view.View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+        }
+    }
+
     MaterialTheme(colorScheme = if (dark) darkColorScheme(
         primary = Color(0xFFE89AB5), background = Color(0xFF151316), surface = Color(0xFF211D22)
     ) else lightColorScheme(
@@ -141,11 +152,30 @@ fun SlimeReaderApp() {
                     )
                     Spacer(Modifier.height(14.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("${books.size} books", Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        IconButton(onClick = { grid = !grid; readerSettings.gridLayout = grid }) { Icon(if (grid) Icons.Default.ViewList else Icons.Default.GridView, "Change layout") }
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            OutlinedButton(onClick = { folderPicker.launch(null) }) { Icon(Icons.Default.FolderOpen, null); Spacer(Modifier.width(4.dp)); Text("Folder") }
-                            Button(onClick = { picker.launch(arrayOf("application/epub+zip", "application/pdf", "text/plain", "*/*")) }) { Icon(Icons.Default.Add, null); Spacer(Modifier.width(4.dp)); Text("Import") }
+                        Text(books.size.toString(), fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
+                        Spacer(Modifier.width(7.dp))
+                        Text("books in your library", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.End
+                    ) {
+                        IconButton(onClick = { grid = !grid; readerSettings.gridLayout = grid }) {
+                            Icon(if (grid) Icons.Default.ViewList else Icons.Default.GridView, "Change layout")
+                        }
+                        Spacer(Modifier.width(4.dp))
+                        OutlinedButton(onClick = { folderPicker.launch(null) }) {
+                            Icon(Icons.Default.FolderOpen, null)
+                            Spacer(Modifier.width(4.dp))
+                            Text("Folder")
+                        }
+                        Spacer(Modifier.width(6.dp))
+                        Button(onClick = { picker.launch(arrayOf("application/epub+zip", "application/pdf", "text/plain", "*/*")) }) {
+                            Icon(Icons.Default.Add, null)
+                            Spacer(Modifier.width(4.dp))
+                            Text("Import")
                         }
                     }
                     Spacer(Modifier.height(8.dp))
