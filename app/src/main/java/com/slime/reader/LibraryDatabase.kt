@@ -8,9 +8,9 @@ import android.database.sqlite.SQLiteOpenHelper
 data class CollectionRecord(val id: Long, val name: String)
 data class ReadingStats(val totalSeconds: Long, val sessionCount: Int, val booksOpened: Int, val finishedBooks: Int)
 
-data class BookRecord(val id: Long, val name: String, val uri: String, val format: String, val coverUri: String?, val author: String, val series: String, val genre: String, val publisher: String, val readingStatus: String)
+data class BookRecord(val id: Long, val name: String, val uri: String, val format: String, val coverUri: String?, val author: String, val series: String, val genre: String, val publisher: String, val readingStatus: String, val progressPercent: Int, val lastReadAt: Long)
 
-class LibraryDatabase(context: Context) : SQLiteOpenHelper(context.applicationContext, "slime_reader.db", null, 8) {
+class LibraryDatabase(context: Context) : SQLiteOpenHelper(context.applicationContext, "slime_reader.db", null, 9) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE books (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, uri TEXT NOT NULL UNIQUE, format TEXT NOT NULL)")
         db.execSQL("CREATE TABLE reading_progress (book_id INTEGER PRIMARY KEY, scroll_px INTEGER NOT NULL DEFAULT 0, FOREIGN KEY(book_id) REFERENCES books(id) ON DELETE CASCADE)")
@@ -24,6 +24,7 @@ class LibraryDatabase(context: Context) : SQLiteOpenHelper(context.applicationCo
         db.execSQL("CREATE TABLE collections (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE)")
         db.execSQL("CREATE TABLE book_collections (book_id INTEGER NOT NULL, collection_id INTEGER NOT NULL, PRIMARY KEY(book_id, collection_id), FOREIGN KEY(book_id) REFERENCES books(id) ON DELETE CASCADE, FOREIGN KEY(collection_id) REFERENCES collections(id) ON DELETE CASCADE)")
         db.execSQL("CREATE TABLE reading_sessions (id INTEGER PRIMARY KEY AUTOINCREMENT, book_id INTEGER NOT NULL, started_at INTEGER NOT NULL, duration_seconds INTEGER NOT NULL, FOREIGN KEY(book_id) REFERENCES books(id) ON DELETE CASCADE)")
+        db.execSQL("CREATE TABLE book_progress (book_id INTEGER PRIMARY KEY, progress_percent INTEGER NOT NULL DEFAULT 0, last_read_at INTEGER NOT NULL DEFAULT 0, FOREIGN KEY(book_id) REFERENCES books(id) ON DELETE CASCADE)")
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -48,6 +49,7 @@ class LibraryDatabase(context: Context) : SQLiteOpenHelper(context.applicationCo
         if (oldVersion < 8) {
             db.execSQL("CREATE TABLE reading_sessions (id INTEGER PRIMARY KEY AUTOINCREMENT, book_id INTEGER NOT NULL, started_at INTEGER NOT NULL, duration_seconds INTEGER NOT NULL, FOREIGN KEY(book_id) REFERENCES books(id) ON DELETE CASCADE)")
         }
+        if (oldVersion < 9) db.execSQL("CREATE TABLE book_progress (book_id INTEGER PRIMARY KEY, progress_percent INTEGER NOT NULL DEFAULT 0, last_read_at INTEGER NOT NULL DEFAULT 0, FOREIGN KEY(book_id) REFERENCES books(id) ON DELETE CASCADE)")
     }
 
     fun getEpubLocator(bookId: Long): String? {
@@ -72,7 +74,7 @@ class LibraryDatabase(context: Context) : SQLiteOpenHelper(context.applicationCo
     fun getBooks(): List<BookRecord> {
         val result = mutableListOf<BookRecord>()
         readableDatabase.query("books", arrayOf("id", "name", "uri", "format", "cover_uri", "author", "series", "genre", "publisher", "reading_status"), null, null, null, null, "id DESC").use { cursor ->
-            while (cursor.moveToNext()) result += BookRecord(cursor.getLong(0), cursor.getString(1), cursor.getString(2), cursor.getString(3), if (cursor.isNull(4)) null else cursor.getString(4), cursor.getString(5), cursor.getString(6), cursor.getString(7), cursor.getString(8), cursor.getString(9))
+            while (cursor.moveToNext()) result += BookRecord(cursor.getLong(0), cursor.getString(1), cursor.getString(2), cursor.getString(3), if (cursor.isNull(4)) null else cursor.getString(4), cursor.getString(5), cursor.getString(6), cursor.getString(7), cursor.getString(8), cursor.getString(9), getProgressPercent(cursor.getLong(0)), getLastReadAt(cursor.getLong(0)))
         }
         return result
     }
@@ -139,7 +141,19 @@ class LibraryDatabase(context: Context) : SQLiteOpenHelper(context.applicationCo
         writableDatabase.insertWithOnConflict("reading_progress", null, values, SQLiteDatabase.CONFLICT_REPLACE)
     }
 
+    fun getProgressPercent(bookId: Long): Int = readableDatabase.query("book_progress", arrayOf("progress_percent"), "book_id = ?", arrayOf(bookId.toString()), null, null, null).use { if (it.moveToFirst()) it.getInt(0).coerceIn(0, 100) else 0 }
+
+    fun getLastReadAt(bookId: Long): Long = readableDatabase.query("book_progress", arrayOf("last_read_at"), "book_id = ?", arrayOf(bookId.toString()), null, null, null).use { if (it.moveToFirst()) it.getLong(0) else 0L }
+
+    fun saveBookProgress(bookId: Long, percent: Int) {
+        val values = ContentValues().apply { put("book_id", bookId); put("progress_percent", percent.coerceIn(0, 100)); put("last_read_at", System.currentTimeMillis() / 1000L) }
+        writableDatabase.insertWithOnConflict("book_progress", null, values, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
     fun recordReadingSession(bookId: Long, startedAt: Long, durationSeconds: Long) {
+        val stamp = ContentValues().apply { put("last_read_at", System.currentTimeMillis() / 1000L) }
+        val changed = writableDatabase.update("book_progress", stamp, "book_id = ?", arrayOf(bookId.toString()))
+        if (changed == 0) { stamp.put("book_id", bookId); stamp.put("progress_percent", 0); writableDatabase.insert("book_progress", null, stamp) }
         if (durationSeconds <= 0) return
         val values = ContentValues().apply {
             put("book_id", bookId)
@@ -176,6 +190,7 @@ class LibraryDatabase(context: Context) : SQLiteOpenHelper(context.applicationCo
         writableDatabase.delete("reading_sessions", "book_id = ?", arrayOf(id.toString()))
         writableDatabase.delete("reading_progress", "book_id = ?", arrayOf(id.toString()))
         writableDatabase.delete("epub_progress", "book_id = ?", arrayOf(id.toString()))
+        writableDatabase.delete("book_progress", "book_id = ?", arrayOf(id.toString()))
         writableDatabase.delete("books", "id = ?", arrayOf(id.toString()))
     }
 }
