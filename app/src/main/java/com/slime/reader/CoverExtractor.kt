@@ -49,7 +49,7 @@ object CoverExtractor {
                         items.firstOrNull { Regex("id=[\\\"']${Regex.escape(coverId ?: "___")}[\\\"']").containsMatchIn(it) }
                     } ?: return null
                 val href = Regex("href=[\\\"']([^\\\"']+)").find(coverItem)?.groupValues?.get(1) ?: return null
-                val imagePath = File(File(opfPath).parent ?: "", href).path.replace('\\\\', '/')
+                val imagePath = File(File(opfPath).parent ?: "", href).path.replace('\\', '/')
                 val imageEntry = zip.getEntry(imagePath) ?: return null
                 zip.getInputStream(imageEntry).use { input -> output.outputStream().use { input.copyTo(it) } }
                 return Uri.fromFile(output)
