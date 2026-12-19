@@ -8,7 +8,7 @@ import java.io.File
 import java.util.zip.ZipFile
 
 object CoverExtractor {
-    fun createCover(context: Context, uri: Uri, extension: String): Uri? = try {
+    fun createCover(context: Context, uri: Uri, extension: String): Uri? {\n        return try {
         val output = File(context.cacheDir, "cover_${uri.toString().hashCode()}.jpg")
         if (output.exists()) return Uri.fromFile(output)
         when (extension) {
