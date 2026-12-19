@@ -1,6 +1,8 @@
 package com.slime.reader
 
 import android.net.Uri
+import android.graphics.Bitmap
+import android.graphics.pdf.PdfRenderer
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -24,6 +26,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.foundation.Image
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -75,6 +80,8 @@ fun SlimeReaderApp() {
             if (selected != null) {
                 if (selected!!.format == "TXT") {
                     TxtReader(book = selected!!, database = database, onBack = { selected = null })
+                } else if (selected!!.format == "PDF") {
+                    PdfReader(book = selected!!, database = database, onBack = { selected = null })
                 } else {
                     Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                         IconButton(onClick = { selected = null }) { Icon(Icons.Default.ArrowBack, "Back") }
@@ -200,6 +207,100 @@ fun TxtReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
                 lineHeight = (fontSize * 1.65).sp,
                 color = MaterialTheme.colorScheme.onBackground
             )
+        }
+    }
+}
+
+
+data class PdfPageResult(val bitmap: Bitmap?, val pageCount: Int, val error: String? = null)
+
+@Composable
+fun PdfReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
+    val context = LocalContext.current
+    var pageIndex by remember(book.id) { mutableIntStateOf(database.getProgress(book.id)) }
+    var retry by remember { mutableIntStateOf(0) }
+    val pageResult by produceState<PdfPageResult?>(null, book.id, pageIndex, retry) {
+        value = withContext(Dispatchers.IO) {
+            try {
+                val descriptor = context.contentResolver.openFileDescriptor(book.uri, "r")
+                    ?: throw IllegalStateException("The PDF file could not be opened.")
+                descriptor.use { pfd ->
+                    PdfRenderer(pfd).use { renderer ->
+                        if (renderer.pageCount == 0) {
+                            PdfPageResult(null, 0, "This PDF has no pages.")
+                        } else {
+                            val safePage = pageIndex.coerceIn(0, renderer.pageCount - 1)
+                            renderer.openPage(safePage).use { page ->
+                                val scale = minOf(1f, 1800f / page.width.toFloat())
+                                val bitmap = Bitmap.createBitmap(
+                                    (page.width * scale).toInt().coerceAtLeast(1),
+                                    (page.height * scale).toInt().coerceAtLeast(1),
+                                    Bitmap.Config.ARGB_8888
+                                )
+                                page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                                PdfPageResult(bitmap, renderer.pageCount)
+                            }
+                        }
+                    }
+                }
+            } catch (error: Exception) {
+                PdfPageResult(null, 0, error.localizedMessage ?: "Unable to render this PDF.")
+            }
+        }
+    }
+
+    LaunchedEffect(book.id, pageIndex) { database.saveProgress(book.id, pageIndex) }
+
+    Column(Modifier.fillMaxSize()) {
+        Surface(shadowElevation = 2.dp) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Back to library") }
+                Text(book.name, Modifier.weight(1f), maxLines = 1, fontWeight = FontWeight.SemiBold)
+            }
+        }
+        when {
+            pageResult == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+            pageResult!!.error != null -> Column(
+                Modifier.fillMaxSize().padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                Icon(Icons.Default.PictureAsPdf, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(48.dp))
+                Text("Couldn't open this PDF", fontWeight = FontWeight.Bold)
+                Text(pageResult!!.error!!, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Button(onClick = { retry++ }) { Text("Try again") }
+            }
+            else -> {
+                Box(
+                    Modifier.weight(1f).fillMaxWidth().background(Color(0xFF454047)).verticalScroll(rememberScrollState()),
+                    contentAlignment = Alignment.TopCenter
+                ) {
+                    pageResult!!.bitmap?.let { bitmap ->
+                        Image(
+                            bitmap = bitmap.asImageBitmap(),
+                            contentDescription = "PDF page ${pageIndex + 1}",
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 12.dp),
+                            contentScale = ContentScale.FillWidth
+                        )
+                    }
+                }
+                Surface(shadowElevation = 4.dp) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        IconButton(onClick = { if (pageIndex > 0) pageIndex-- }, enabled = pageIndex > 0) {
+                            Icon(Icons.Default.ChevronLeft, "Previous page")
+                        }
+                        Text("Page ${pageIndex + 1} of ${pageResult!!.pageCount}", fontWeight = FontWeight.Medium)
+                        IconButton(
+                            onClick = { if (pageIndex < pageResult!!.pageCount - 1) pageIndex++ },
+                            enabled = pageIndex < pageResult!!.pageCount - 1
+                        ) { Icon(Icons.Default.ChevronRight, "Next page") }
+                    }
+                }
+            }
         }
     }
 }
