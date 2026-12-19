@@ -2,7 +2,18 @@
 
 An Android-first, local-first ebook reader project.
 
-## Alpha 1.6 status
+## Alpha 1.7 status
+
+Alpha 1.7 introduces a local annotations organizer for EPUB, PDF and TXT:
+- Add bookmarks, saved highlight passages/labels, and free-form notes from each reader toolbar
+- Each item is associated with a reading location: TXT scroll offset, PDF page, or the current EPUB reading context
+- Browse saved items for the current book and delete individual entries
+- Annotation records are stored in SQLite and are removed when the corresponding book is removed
+- Database version 10 adds the annotations table while preserving existing library and reading data
+
+Highlights are currently stored as user-entered passage text or labels. Automatic text selection, colored in-page highlighting, and one-tap navigation back to an annotation are not implemented yet. These changes have not yet been compiled or device-tested.
+
+# Alpha 1.6 status
 
 Alpha 1.6 adds saved reading progress across supported formats:
 - A local progress record stores percentage complete and the most recent reading timestamp for each book
