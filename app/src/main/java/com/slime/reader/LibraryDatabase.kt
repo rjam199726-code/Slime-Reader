@@ -5,14 +5,18 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 
-data class BookRecord(val id: Long, val name: String, val uri: String, val format: String, val coverUri: String?)
+data class BookRecord(val id: Long, val name: String, val uri: String, val format: String, val coverUri: String?, val author: String, val series: String, val genre: String, val publisher: String)
 
-class LibraryDatabase(context: Context) : SQLiteOpenHelper(context.applicationContext, "slime_reader.db", null, 4) {
+class LibraryDatabase(context: Context) : SQLiteOpenHelper(context.applicationContext, "slime_reader.db", null, 5) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE books (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, uri TEXT NOT NULL UNIQUE, format TEXT NOT NULL)")
         db.execSQL("CREATE TABLE reading_progress (book_id INTEGER PRIMARY KEY, scroll_px INTEGER NOT NULL DEFAULT 0, FOREIGN KEY(book_id) REFERENCES books(id) ON DELETE CASCADE)")
         db.execSQL("CREATE TABLE epub_progress (book_id INTEGER PRIMARY KEY, locator_json TEXT NOT NULL, FOREIGN KEY(book_id) REFERENCES books(id) ON DELETE CASCADE)")
         db.execSQL("ALTER TABLE books ADD COLUMN cover_uri TEXT")
+        db.execSQL("ALTER TABLE books ADD COLUMN author TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE books ADD COLUMN series TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE books ADD COLUMN genre TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE books ADD COLUMN publisher TEXT NOT NULL DEFAULT ''")
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -23,6 +27,12 @@ class LibraryDatabase(context: Context) : SQLiteOpenHelper(context.applicationCo
             db.execSQL("CREATE TABLE IF NOT EXISTS epub_progress (book_id INTEGER PRIMARY KEY, locator_json TEXT NOT NULL, FOREIGN KEY(book_id) REFERENCES books(id) ON DELETE CASCADE)")
         }
         if (oldVersion < 4) db.execSQL("ALTER TABLE books ADD COLUMN cover_uri TEXT")
+        if (oldVersion < 5) {
+            db.execSQL("ALTER TABLE books ADD COLUMN author TEXT NOT NULL DEFAULT ''")
+            db.execSQL("ALTER TABLE books ADD COLUMN series TEXT NOT NULL DEFAULT ''")
+            db.execSQL("ALTER TABLE books ADD COLUMN genre TEXT NOT NULL DEFAULT ''")
+            db.execSQL("ALTER TABLE books ADD COLUMN publisher TEXT NOT NULL DEFAULT ''")
+        }
     }
 
     fun getEpubLocator(bookId: Long): String? {
@@ -46,10 +56,15 @@ class LibraryDatabase(context: Context) : SQLiteOpenHelper(context.applicationCo
 
     fun getBooks(): List<BookRecord> {
         val result = mutableListOf<BookRecord>()
-        readableDatabase.query("books", arrayOf("id", "name", "uri", "format", "cover_uri"), null, null, null, null, "id DESC").use { cursor ->
-            while (cursor.moveToNext()) result += BookRecord(cursor.getLong(0), cursor.getString(1), cursor.getString(2), cursor.getString(3), if (cursor.isNull(4)) null else cursor.getString(4))
+        readableDatabase.query("books", arrayOf("id", "name", "uri", "format", "cover_uri", "author", "series", "genre", "publisher"), null, null, null, null, "id DESC").use { cursor ->
+            while (cursor.moveToNext()) result += BookRecord(cursor.getLong(0), cursor.getString(1), cursor.getString(2), cursor.getString(3), if (cursor.isNull(4)) null else cursor.getString(4), cursor.getString(5), cursor.getString(6), cursor.getString(7), cursor.getString(8))
         }
         return result
+    }
+
+    fun updateBookMetadata(id: Long, name: String, author: String, series: String, genre: String, publisher: String) {
+        val values = ContentValues().apply { put("name", name.trim()); put("author", author.trim()); put("series", series.trim()); put("genre", genre.trim()); put("publisher", publisher.trim()) }
+        writableDatabase.update("books", values, "id = ?", arrayOf(id.toString()))
     }
 
     fun getProgress(bookId: Long): Int {
