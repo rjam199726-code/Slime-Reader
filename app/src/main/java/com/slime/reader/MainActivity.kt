@@ -382,6 +382,7 @@ fun TxtReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
     var showAnnotations by remember { mutableStateOf(false) }
     var showVocabulary by remember { mutableStateOf(false) }
     var showTranslation by remember { mutableStateOf(false) }
+    var showReaderToolbar by remember(book.id) { mutableStateOf(true) }
     var translationSelection by remember { mutableStateOf("") }
     var highlightRevision by remember(book.id) { mutableIntStateOf(0) }
     var fontFamily by remember { mutableStateOf(readerSettings.txtFontFamily) }
@@ -415,7 +416,7 @@ fun TxtReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
     }
 
     Column(Modifier.fillMaxSize().background(pageColor)) {
-        Surface(shadowElevation = 2.dp) {
+        if (showReaderToolbar) Surface(shadowElevation = 2.dp) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Back to library") }
                 Text(book.name, Modifier.weight(1f), maxLines = 1, fontWeight = FontWeight.SemiBold)
@@ -425,11 +426,13 @@ fun TxtReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
                 IconButton(onClick = { fontSize = (fontSize - 1).coerceAtLeast(12); readerSettings.txtFontSize = fontSize }) { Icon(Icons.Default.TextDecrease, "Decrease text size") }
                 Text("$fontSize", fontSize = 12.sp)
                 IconButton(onClick = { fontSize = (fontSize + 1).coerceAtMost(32); readerSettings.txtFontSize = fontSize }) { Icon(Icons.Default.TextIncrease, "Increase text size") }
+                TextButton(onClick = { showReaderToolbar = false }) { Text("Hide") }
             }
         }
         if (loadedText == null) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
         } else {
+            Box(Modifier.fillMaxSize()) {
             AndroidView(
                 modifier = Modifier.fillMaxSize().verticalScroll(scrollState).padding(horizontal = 24.dp, vertical = 28.dp),
                 factory = { viewContext ->
@@ -516,6 +519,12 @@ fun TxtReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
                     textView.gravity = android.view.Gravity.START
                 }
             )
+            if (!showReaderToolbar) {
+                Surface(Modifier.align(Alignment.TopEnd).padding(8.dp), shadowElevation = 4.dp, shape = MaterialTheme.shapes.large) {
+                    TextButton(onClick = { showReaderToolbar = true }) { Text("Show controls") }
+                }
+            }
+            }
         }
     }
 
@@ -570,6 +579,7 @@ fun PdfReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
     var showPageJump by remember { mutableStateOf(false) }
     var showAnnotations by remember { mutableStateOf(false) }
     var showVocabulary by remember { mutableStateOf(false) }
+    var showReaderToolbar by remember(book.id) { mutableStateOf(true) }
     var requestedPage by remember(book.id) { mutableStateOf("") }
     val pageResult by produceState<PdfPageResult?>(null, book.id, pageIndex, retry) {
         value = withContext(Dispatchers.IO) {
@@ -608,12 +618,13 @@ fun PdfReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
     }
 
     Column(Modifier.fillMaxSize()) {
-        Surface(shadowElevation = 2.dp) {
+        if (showReaderToolbar) Surface(shadowElevation = 2.dp) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Back to library") }
                 Text(book.name, Modifier.weight(1f), maxLines = 1, fontWeight = FontWeight.SemiBold)
                 IconButton(onClick = { showAnnotations = true }) { Icon(Icons.Default.Bookmarks, "Highlights, bookmarks and notes") }
                 IconButton(onClick = { showVocabulary = true }) { Icon(Icons.Default.Translate, "Vocabulary and translations") }
+                TextButton(onClick = { showReaderToolbar = false }) { Text("Hide") }
             }
         }
         when {
@@ -640,6 +651,11 @@ fun PdfReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 12.dp),
                             contentScale = ContentScale.FillWidth
                         )
+                    }
+                    if (!showReaderToolbar) {
+                        Surface(Modifier.align(Alignment.TopEnd).padding(8.dp), shadowElevation = 4.dp, shape = MaterialTheme.shapes.large) {
+                            TextButton(onClick = { showReaderToolbar = true }) { Text("Show controls") }
+                        }
                     }
                 }
                 Surface(shadowElevation = 4.dp) {
