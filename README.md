@@ -167,7 +167,7 @@ The project currently uses Android Gradle Plugin 8.7.3 and Kotlin 2.0.21. Readiu
 
 App name: Slime Reader  
 Application ID: `com.slime.reader`  
-Version: `1.8.0-alpha`
+Version: `1.10.0-alpha`
 
 
 ## Alpha 1.9 — selectable TXT text, real highlights and translation actions
@@ -179,3 +179,14 @@ Version: `1.8.0-alpha`
 - The annotations list now creates bookmarks and notes; actual text highlights are created from a text selection rather than manually typing a passage.
 - Important format limitation: this selection/highlight implementation currently applies to TXT books. The current PDF reader displays rasterized pages and the EPUB reader uses Readium's navigator, so their selectable-text highlighting and selection translation need separate format-specific integrations; they are not claimed as fixed in this release.
 - Version 1.9.0-alpha, version code 19.
+
+
+## Alpha 1.10 — EPUB text selection, highlights and translation
+
+- Added Readium's EPUB text-selection context menu with yellow, pink and green highlight actions.
+- EPUB highlights are stored using the selected Readium Locator and rendered through Readium's Decoration API, so they follow the selected text when font size, margins or pagination change.
+- EPUB selection actions include Translate (Google Translate, auto-detect to English) and Save to vocabulary.
+- Saved EPUB highlights are restored when the book is reopened.
+- TXT selection/highlight/translation actions from Alpha 1.9 remain available.
+- Version 1.10.0-alpha, version code 20.
+- Build and on-device verification are still required; the APK workflow remains manual-only.
