@@ -5,7 +5,7 @@ plugins {
 }
 android {
     namespace = "com.slime.reader"
-    compileSdk = 35
+    compileSdk = 36
     defaultConfig {
         applicationId = "com.slime.reader"
         minSdk = 26
