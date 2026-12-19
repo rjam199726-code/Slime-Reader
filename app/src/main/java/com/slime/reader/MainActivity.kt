@@ -889,6 +889,7 @@ fun BookAnnotationsDialog(book: Book, database: LibraryDatabase, location: Strin
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } }
     )
+    if (showTranslationDialog) TranslationDialog(word, onDismiss = { showTranslationDialog = false }, initialTargetLanguage = targetLanguage, onTranslationResult = { translation = it })
 }
 
 
@@ -904,6 +905,7 @@ fun VocabularyDialog(database: LibraryDatabase, bookTitle: String = "", onDismis
     var targetLanguage by remember { mutableStateOf("English") }
     var example by remember { mutableStateOf("") }
     var showEditor by remember { mutableStateOf(false) }
+    var showTranslationDialog by remember { mutableStateOf(false) }
     val visible = entries.filter { listOf(it.word, it.definition, it.translation, it.example, it.bookTitle).any { value -> value.contains(search, ignoreCase = true) } }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -926,16 +928,7 @@ fun VocabularyDialog(database: LibraryDatabase, bookTitle: String = "", onDismis
                         OutlinedButton(onClick = {
                             if (word.isNotBlank()) context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse("https://en.wiktionary.org/wiki/" + Uri.encode(word))))
                         }, enabled = word.isNotBlank(), modifier = Modifier.weight(1f)) { Text("Dictionary") }
-                        OutlinedButton(onClick = {
-                            if (word.isNotBlank()) {
-                                val targetCode = when (targetLanguage.trim().lowercase()) {
-                                    "english" -> "en"; "japanese" -> "ja"; "korean" -> "ko"; "mandarin", "chinese" -> "zh-CN"
-                                    "spanish" -> "es"; "french" -> "fr"; "german" -> "de"; "italian" -> "it"; "portuguese" -> "pt"
-                                    else -> targetLanguage.trim()
-                                }
-                                context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse("https://translate.google.com/?sl=auto&tl=" + Uri.encode(targetCode) + "&text=" + Uri.encode(word) + "&op=translate")))
-                            }
-                        }, enabled = word.isNotBlank(), modifier = Modifier.weight(1f)) { Text("Translate") }
+                        OutlinedButton(onClick = { if (word.isNotBlank()) showTranslationDialog = true }, enabled = word.isNotBlank(), modifier = Modifier.weight(1f)) { Text("Translate") }
                     }
                     Button(onClick = {
                         database.addVocabulary(word, definition, translation, sourceLanguage, targetLanguage, example, bookTitle)
