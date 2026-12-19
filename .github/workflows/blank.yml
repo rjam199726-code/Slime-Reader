@@ -33,8 +33,8 @@ jobs:
 
       - name: Verify this is the expected Alpha 1.10 source
         run: |
-          grep -Eq 'versionCode = 20' app/build.gradle.kts
-          grep -Eq 'versionName = "1.10.0-alpha"' app/build.gradle.kts
+          grep -Eq 'versionCode = 21' app/build.gradle.kts
+          grep -Eq 'versionName = "1.11.0-alpha"' app/build.gradle.kts
           grep -q 'Reading statistics' app/src/main/java/com/slime/reader/MainActivity.kt
           grep -q 'Vocabulary notebook' app/src/main/java/com/slime/reader/MainActivity.kt
           grep -q 'Highlight yellow' app/src/main/java/com/slime/reader/MainActivity.kt
@@ -42,7 +42,11 @@ jobs:
           grep -q 'selectionActionModeCallback' app/src/main/java/com/slime/reader/EpubReader.kt
           grep -q 'applyDecorations' app/src/main/java/com/slime/reader/EpubReader.kt
           grep -q 'Save to vocabulary' app/src/main/java/com/slime/reader/EpubReader.kt
-          echo "Building Slime Reader 1.10.0-alpha from $(git rev-parse HEAD)"
+          grep -q 'TranslationDialog' app/src/main/java/com/slime/reader/MainActivity.kt
+          grep -q 'TranslationDialog' app/src/main/java/com/slime/reader/EpubReader.kt
+          grep -q 'com.google.mlkit:translate' app/build.gradle.kts
+          grep -q 'com.google.mlkit:language-id' app/build.gradle.kts
+          echo "Building Slime Reader 1.11.0-alpha from $(git rev-parse HEAD)"
 
       - name: Build debug APK
         run: gradle --no-daemon :app:assembleDebug
@@ -57,7 +61,7 @@ jobs:
           "$BUILD_TOOLS/zipalign" -c -v 4 "$APK"
           "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$APK"
           "$BUILD_TOOLS/aapt" dump badging "$APK" | tee app/build/outputs/apk/debug/package-info.txt
-          grep -q "package: name='com.slime.reader' versionCode='20' versionName='1.10.0-alpha'" app/build/outputs/apk/debug/package-info.txt
+          grep -q "package: name='com.slime.reader' versionCode='20' versionName='1.11.0-alpha'" app/build/outputs/apk/debug/package-info.txt
 
       - name: Fingerprint generated APK
         run: |
@@ -66,7 +70,7 @@ jobs:
           ls -lh "$APK"
           sha256sum "$APK" | tee app/build/outputs/apk/debug/app-debug.apk.sha256
           {
-            echo "Slime Reader version: 1.10.0-alpha"
+            echo "Slime Reader version: 1.11.0-alpha"
             echo "Version code: 20"
             echo "Source commit: $(git rev-parse HEAD)"
             echo "APK SHA-256:"
@@ -77,10 +81,10 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: slime-reader-apk-${{ github.run_number }}
-          name: Slime Reader 1.10.0-alpha (Build #${{ github.run_number }})
+          name: Slime Reader 1.11.0-alpha (Build #${{ github.run_number }})
           body: |
             Built from main commit ${{ steps.source.outputs.sha }}.
-            Version checks passed for 1.10.0-alpha (version code 20).
+            Version checks passed for 1.11.0-alpha (version code 21).
             The APK and build-info.txt are attached below.
           draft: true
           prerelease: true
