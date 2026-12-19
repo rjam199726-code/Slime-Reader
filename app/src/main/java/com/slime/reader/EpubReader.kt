@@ -112,7 +112,8 @@ private fun createEpubPreferences(
         "dark" -> ReadiumTheme.DARK
         else -> ReadiumTheme.LIGHT
     },
-    publisherStyles = false,
+    // Preserve the EPUB's own layout CSS (especially vertical Japanese typography).
+    publisherStyles = true,
     verticalText = verticalText
 )
 
