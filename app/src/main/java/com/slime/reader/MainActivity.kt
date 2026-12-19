@@ -454,9 +454,12 @@ fun TxtReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
                             }
                             override fun onPrepareActionMode(mode: ActionMode, menu: Menu): Boolean = false
                             override fun onActionItemClicked(mode: ActionMode, item: MenuItem): Boolean {
-                                val start = selectionStart.coerceAtLeast(0).coerceAtMost(selectionEnd)
-                                val end = selectionEnd.coerceAtLeast(selectionStart)
-                                if (end <= start || end > text.length) return false
+                                val rawStart = selectionStart
+                                val rawEnd = selectionEnd
+                                if (rawStart < 0 || rawEnd < 0) return false
+                                val start = minOf(rawStart, rawEnd).coerceAtLeast(0)
+                                val end = maxOf(rawStart, rawEnd).coerceAtMost(text.length)
+                                if (end <= start) return false
                                 val selectedText = text.subSequence(start, end).toString().trim()
                                 if (selectedText.isBlank()) return false
                                 when (item.itemId) {
