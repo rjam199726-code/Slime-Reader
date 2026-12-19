@@ -26,6 +26,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -104,6 +106,12 @@ fun EpubReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
     TrackReadingSession(book.id, database)
     val context = LocalContext.current
     val activity = context as? FragmentActivity
+    SideEffect {
+        activity?.window?.let { window ->
+            window.statusBarColor = android.graphics.Color.rgb(33, 29, 34)
+            WindowInsetsControllerCompat(window, window.decorView).isAppearanceLightStatusBars = false
+        }
+    }
     val readerSettings = remember(context) { ReaderSettings(context) }
     var fontSize by remember(book.id) { mutableFloatStateOf(readerSettings.epubFontSize) }
     var fontFamily by remember(book.id) { mutableStateOf(readerSettings.epubFontFamily) }
@@ -193,7 +201,7 @@ fun EpubReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
                 }
                 val navigatorFactory = EpubNavigatorFactory(
                     publication = publication,
-                    configuration = EpubNavigatorFactory.Configuration(defaults = EpubDefaults(scroll = true))
+                    configuration = EpubNavigatorFactory.Configuration(defaults = EpubDefaults(scroll = false))
                 )
                 activity.supportFragmentManager.fragmentFactory =
                     navigatorFactory.createFragmentFactory(
