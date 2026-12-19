@@ -69,7 +69,12 @@ class LibraryDatabase(context: Context) : SQLiteOpenHelper(context.applicationCo
         writableDatabase.update("books", values, "id = ?", arrayOf(id.toString()))
     }
 
-    fun updateReadingStatus(id: Long, status: String) {\n        val values = ContentValues().apply { put("reading_status", status) }\n        writableDatabase.update("books", values, "id = ?", arrayOf(id.toString()))\n    }\n\n    fun getProgress(bookId: Long): Int {
+    fun updateReadingStatus(id: Long, status: String) {
+        val values = ContentValues().apply { put("reading_status", status) }
+        writableDatabase.update("books", values, "id = ?", arrayOf(id.toString()))
+    }
+
+    fun getProgress(bookId: Long): Int {
         readableDatabase.query("reading_progress", arrayOf("scroll_px"), "book_id = ?", arrayOf(bookId.toString()), null, null, null).use {
             return if (it.moveToFirst()) it.getInt(0) else 0
         }
