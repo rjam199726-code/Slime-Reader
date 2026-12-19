@@ -2,7 +2,7 @@
 
 An Android-first, local-first ebook reader project.
 
-## Alpha 0.4 status
+## Alpha 0.5 status
 
 The app currently includes:
 - Jetpack Compose library with grid/list layouts
@@ -13,24 +13,25 @@ The app currently includes:
 - TXT reader with continuous scrolling, adjustable text size and saved scroll position
 - PDF reader using Android's native PdfRenderer
 - PDF previous/next page controls and saved page position
-- PDF rendering performed off the main thread, with a retry state for file/render errors
-- Light/dark library appearance toggle (not yet persisted)
+- Background PDF rendering with an error/retry state
+- Readium Kotlin Toolkit 3.0.0 dependencies added as the planned EPUB reading engine foundation
+- Java 17 compile options and core-library desugaring configured for Readium
 
-**Not implemented yet:** EPUB rendering, PDF zoom and continuous multi-page reading, highlights, bookmarks, notes, metadata extraction, persistent appearance preferences, drawing, translation, dictionary, TTS, custom fonts, additional formats or synchronization. EPUB files can be imported and cataloged but cannot yet be read in this alpha.
+**Important:** Readium is now included as a dependency, but EPUB opening and rendering are not yet wired into the app. EPUB files can still only be imported and cataloged. PDF zoom and continuous multi-page reading, highlights, bookmarks, notes, metadata extraction, persistent appearance preferences, drawing, translation, dictionary, TTS, custom fonts, additional formats and synchronization are also not implemented yet.
 
 ## Open in Android Studio
 
 1. Install Android Studio and a compatible Android SDK (API 35).
 2. Open this folder as an existing Gradle project.
-3. Allow Gradle to sync.
+3. Allow Gradle to sync and download dependencies.
 4. Connect an Android device with USB debugging enabled, or use an emulator.
 5. Press Run.
 
-The project uses Android Gradle Plugin 8.7.3 and Kotlin 2.0.21.
+The project currently uses Android Gradle Plugin 8.7.3 and Kotlin 2.0.21. Readium 3.0.0 is the EPUB engine dependency baseline; its integration and build compatibility still need verification in Android Studio.
 
 ## Planned architecture
 
-- `reader/`: EPUB/PDF reading engines and reading preferences
+- `reader/`: Readium EPUB/PDF navigator integration and reading preferences
 - `library/`: document import, metadata and collections
 - `annotations/`: highlights, notes and drawings
 - `translation/`: dictionary and translation providers
@@ -41,4 +42,4 @@ The project uses Android Gradle Plugin 8.7.3 and Kotlin 2.0.21.
 
 App name: Slime Reader  
 Application ID: `com.slime.reader`  
-Version: `0.4.0-alpha`
+Version: `0.5.0-alpha`
