@@ -81,6 +81,7 @@ fun SlimeReaderApp() {
     var showFormatMenu by remember { mutableStateOf(false) }
     var showStatusMenu by remember { mutableStateOf(false) }
     var showStats by remember { mutableStateOf(false) }
+    var showVocabulary by remember { mutableStateOf(false) }
     var readingStats by remember { mutableStateOf(database.getReadingStats()) }
 
     fun importFromFolder(uri: Uri) {
@@ -146,6 +147,7 @@ fun SlimeReaderApp() {
                             Text("SLIME READER", fontSize = 12.sp, letterSpacing = 2.sp, color = MaterialTheme.colorScheme.primary)
                             Text("Your library.", fontSize = 30.sp, fontWeight = FontWeight.Bold)
                         }
+                        IconButton(onClick = { showVocabulary = true }) { Icon(Icons.Default.Translate, "Vocabulary notebook") }
                         IconButton(onClick = { readingStats = database.getReadingStats(); showStats = true }) { Icon(Icons.Default.BarChart, "Reading statistics") }
                         IconButton(onClick = { dark = !dark; readerSettings.darkTheme = dark }) { Icon(if (dark) Icons.Default.LightMode else Icons.Default.DarkMode, "Toggle theme") }
                     }
@@ -261,7 +263,9 @@ fun SlimeReaderApp() {
                 }
             }
         }
-        if (showStats) {
+        if (showVocabulary) VocabularyDialog(database, onDismiss = { showVocabulary = false })
+
+    if (showStats) {
             AlertDialog(
                 onDismissRequest = { showStats = false },
                 title = { Text("Reading statistics") },
