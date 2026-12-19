@@ -205,7 +205,7 @@ fun SlimeReaderApp() {
         if (editingBook != null) {
             BookMetadataDialog(editingBook!!, onDismiss = { editingBook = null }) { title, author, series, genre, publisher, readingStatus ->
                 editingBook?.let { database.updateBookMetadata(it.id, title, author, series, genre, publisher); database.updateReadingStatus(it.id, readingStatus) }
-                books = database.getBooks().map { row -> Book(row.id, row.name, Uri.parse(row.uri), row.format, row.coverUri, row.author, row.series, row.genre, row.publisher) }
+                books = database.getBooks().map { row -> Book(row.id, row.name, Uri.parse(row.uri), row.format, row.coverUri, row.author, row.series, row.genre, row.publisher, row.readingStatus) }
                 editingBook = null
             }
         }
