@@ -37,6 +37,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.foundation.Image
 import androidx.compose.ui.layout.ContentScale
@@ -402,6 +403,8 @@ fun TxtReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
         else -> FontFamily.Serif
     }
 
+    val highlightRevisionSnapshot = highlightRevision
+
     LaunchedEffect(book.id, scrollState) {
         snapshotFlow { scrollState.value to scrollState.maxValue }.collect { (position, maximum) ->
             database.saveProgress(book.id, position)
@@ -483,6 +486,7 @@ fun TxtReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
                     }
                 },
                 update = { textView ->
+                    textView.tag = highlightRevisionSnapshot
                     val styled = SpannableString(loadedText!!)
                     database.getAnnotations(book.id).filter { it.type == "Highlight" }.forEach { annotation ->
                         val parts = annotation.location.split("|")
