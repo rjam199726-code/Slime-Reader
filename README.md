@@ -2,7 +2,7 @@
 
 An Android-first, local-first ebook reader project.
 
-## Alpha 0.6 status
+## Alpha 0.7 status
 
 The app currently includes:
 - Jetpack Compose library with grid/list layouts
@@ -17,9 +17,10 @@ The app currently includes:
 - Readium Kotlin Toolkit 3.0.0 opens imported EPUB publications
 - EPUBs render through Readium’s native Android EPUB navigator, hosted inside the Compose app
 - EPUB navigator currently starts in continuous scrolling mode
+- EPUB reading locations are saved as Readium Locators in SQLite and restored when reopening a book
 - Java 17 compile options and core-library desugaring configured for Readium
 
-**Important:** The initial EPUB opening and rendering path is now implemented, but it has not yet been compiled or device-tested. EPUB reading-position persistence, table of contents UI, page/scroll mode preferences, and reader customization are not implemented yet. PDF zoom and continuous multi-page reading, highlights, bookmarks, notes, metadata extraction, persistent appearance preferences, drawing, translation, dictionary, TTS, custom fonts, additional formats and synchronization are also not implemented yet.
+**Important:** The initial EPUB opening and rendering path is now implemented, but it has not yet been compiled or device-tested. EPUB table of contents UI, page/scroll mode preferences, and reader customization are not implemented yet. The saved-location callback currently uses Readium pagination events; continuous-scroll behavior needs device verification. PDF zoom and continuous multi-page reading, highlights, bookmarks, notes, metadata extraction, persistent appearance preferences, drawing, translation, dictionary, TTS, custom fonts, additional formats and synchronization are also not implemented yet.
 
 ## Open in Android Studio
 
@@ -44,4 +45,4 @@ The project currently uses Android Gradle Plugin 8.7.3 and Kotlin 2.0.21. Readiu
 
 App name: Slime Reader  
 Application ID: `com.slime.reader`  
-Version: `0.6.0-alpha`
+Version: `0.7.0-alpha`
