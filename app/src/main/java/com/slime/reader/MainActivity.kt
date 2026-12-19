@@ -39,7 +39,7 @@ import kotlinx.coroutines.Dispatchers
 import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.withContext
 
-data class Book(val id: Long, val name: String, val uri: Uri, val format: String, val coverUri: String? = null, val author: String = "", val series: String = "", val genre: String = "", val publisher: String = "")
+data class Book(val id: Long, val name: String, val uri: Uri, val format: String, val coverUri: String? = null, val author: String = "", val series: String = "", val genre: String = "", val publisher: String = "", val readingStatus: String = "Want to Read")
 
 class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -52,7 +52,7 @@ class MainActivity : FragmentActivity() {
 fun SlimeReaderApp() {
     val context = LocalContext.current
     val database = remember { LibraryDatabase(context) }
-    var books by remember { mutableStateOf(database.getBooks().map { Book(it.id, it.name, Uri.parse(it.uri), it.format, it.coverUri, it.author, it.series, it.genre, it.publisher) }) }
+    var books by remember { mutableStateOf(database.getBooks().map { Book(it.id, it.name, Uri.parse(it.uri), it.format, it.coverUri, it.author, it.series, it.genre, it.publisher, it.readingStatus) }) }
     var bookToRemove by remember { mutableStateOf<Book?>(null) }
     var query by remember { mutableStateOf("") }
     val readerSettings = remember { ReaderSettings(context) }
@@ -60,6 +60,12 @@ fun SlimeReaderApp() {
     var dark by remember { mutableStateOf(readerSettings.darkTheme) }
     var selected by remember { mutableStateOf<Book?>(null) }
     var editingBook by remember { mutableStateOf<Book?>(null) }
+    var sortBy by remember { mutableStateOf("Recently added") }
+    var formatFilter by remember { mutableStateOf("All formats") }
+    var statusFilter by remember { mutableStateOf("All statuses") }
+    var showSortMenu by remember { mutableStateOf(false) }
+    var showFormatMenu by remember { mutableStateOf(false) }
+    var showStatusMenu by remember { mutableStateOf(false) }
 
     fun importFromFolder(uri: Uri) {
         val name = context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null } ?: "Imported book"
@@ -67,7 +73,7 @@ fun SlimeReaderApp() {
         if (ext in listOf("epub", "pdf", "txt") && books.none { it.uri.toString() == uri.toString() }) {
             val cover = CoverExtractor.createCover(context, uri, ext)
             database.addBook(name, uri.toString(), ext.uppercase(), cover?.toString())
-            books = database.getBooks().map { row -> Book(row.id, row.name, Uri.parse(row.uri), row.format, row.coverUri, row.author, row.series, row.genre, row.publisher) }
+            books = database.getBooks().map { row -> Book(row.id, row.name, Uri.parse(row.uri), row.format, row.coverUri, row.author, row.series, row.genre, row.publisher, row.readingStatus) }
         }
     }
     val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
@@ -131,7 +137,43 @@ fun SlimeReaderApp() {
                         }
                     }
                     Spacer(Modifier.height(8.dp))
-                    val shown = books.filter { it.name.contains(query, ignoreCase = true) }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box {
+                            TextButton(onClick = { showSortMenu = true }) { Icon(Icons.Default.Sort, null); Text(sortBy) }
+                            DropdownMenu(expanded = showSortMenu, onDismissRequest = { showSortMenu = false }) {
+                                listOf("Recently added", "Title", "Author", "Series").forEach { option ->
+                                    DropdownMenuItem(text = { Text(option) }, onClick = { sortBy = option; showSortMenu = false })
+                                }
+                            }
+                        }
+                        Box {
+                            TextButton(onClick = { showFormatMenu = true }) { Text(formatFilter) }
+                            DropdownMenu(expanded = showFormatMenu, onDismissRequest = { showFormatMenu = false }) {
+                                listOf("All formats", "EPUB", "PDF", "TXT").forEach { option ->
+                                    DropdownMenuItem(text = { Text(option) }, onClick = { formatFilter = option; showFormatMenu = false })
+                                }
+                            }
+                        }
+                        Box {
+                            TextButton(onClick = { showStatusMenu = true }) { Text(statusFilter) }
+                            DropdownMenu(expanded = showStatusMenu, onDismissRequest = { showStatusMenu = false }) {
+                                listOf("All statuses", "Want to Read", "Currently Reading", "Finished").forEach { option ->
+                                    DropdownMenuItem(text = { Text(option) }, onClick = { statusFilter = option; showStatusMenu = false })
+                                }
+                            }
+                        }
+                    }
+                    val filtered = books.filter { book ->
+                        (book.name.contains(query, ignoreCase = true) || book.author.contains(query, ignoreCase = true) || book.series.contains(query, ignoreCase = true) || book.genre.contains(query, ignoreCase = true)) &&
+                        (formatFilter == "All formats" || book.format.equals(formatFilter, ignoreCase = true)) &&
+                        (statusFilter == "All statuses" || book.readingStatus == statusFilter)
+                    }
+                    val shown = when (sortBy) {
+                        "Title" -> filtered.sortedBy { it.name.lowercase() }
+                        "Author" -> filtered.sortedBy { it.author.lowercase() }
+                        "Series" -> filtered.sortedWith(compareBy<Book> { it.series.isBlank() }.thenBy { it.series.lowercase() }.thenBy { it.name.lowercase() })
+                        else -> filtered.sortedByDescending { it.id }
+                    }
                     if (shown.isEmpty()) {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -149,7 +191,7 @@ fun SlimeReaderApp() {
                             items(shown, key = { it.id }) { book ->
                                 ListItem(
                                     headlineContent = { Text(book.name, maxLines = 2) },
-                                    supportingContent = { Text(listOf(book.author, book.series, book.format).filter { it.isNotBlank() }.joinToString(" • ")) },
+                                    supportingContent = { Text(listOf(book.author, book.series, book.format, book.readingStatus).filter { it.isNotBlank() }.joinToString(" • ")) },
                                     leadingContent = { BookCover(book, Modifier.size(58.dp, 76.dp)) },
                                     trailingContent = { IconButton(onClick = { editingBook = book }) { Icon(Icons.Default.Edit, "Edit book details") } },
                                     modifier = Modifier.clickable { selected = book }
@@ -161,8 +203,8 @@ fun SlimeReaderApp() {
             }
         }
         if (editingBook != null) {
-            BookMetadataDialog(editingBook!!, onDismiss = { editingBook = null }) { title, author, series, genre, publisher ->
-                editingBook?.let { database.updateBookMetadata(it.id, title, author, series, genre, publisher) }
+            BookMetadataDialog(editingBook!!, onDismiss = { editingBook = null }) { title, author, series, genre, publisher, readingStatus ->
+                editingBook?.let { database.updateBookMetadata(it.id, title, author, series, genre, publisher); database.updateReadingStatus(it.id, readingStatus) }
                 books = database.getBooks().map { row -> Book(row.id, row.name, Uri.parse(row.uri), row.format, row.coverUri, row.author, row.series, row.genre, row.publisher) }
                 editingBook = null
             }
@@ -475,12 +517,14 @@ private fun scanBookFolder(context: android.content.Context, tree: Uri): List<Ur
     return found
 }
 @Composable
-fun BookMetadataDialog(book: Book, onDismiss: () -> Unit, onSave: (String, String, String, String, String) -> Unit) {
+fun BookMetadataDialog(book: Book, onDismiss: () -> Unit, onSave: (String, String, String, String, String, String) -> Unit) {
     var title by remember(book.id) { mutableStateOf(book.name) }
     var author by remember(book.id) { mutableStateOf(book.author) }
     var series by remember(book.id) { mutableStateOf(book.series) }
     var genre by remember(book.id) { mutableStateOf(book.genre) }
     var publisher by remember(book.id) { mutableStateOf(book.publisher) }
+    var readingStatus by remember(book.id) { mutableStateOf(book.readingStatus) }
+    var statusMenu by remember { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Edit book details") },
@@ -491,9 +535,17 @@ fun BookMetadataDialog(book: Book, onDismiss: () -> Unit, onSave: (String, Strin
                 OutlinedTextField(series, { series = it }, label = { Text("Series") }, singleLine = true)
                 OutlinedTextField(genre, { genre = it }, label = { Text("Genre") }, singleLine = true)
                 OutlinedTextField(publisher, { publisher = it }, label = { Text("Publisher") }, singleLine = true)
+                Box {
+                    OutlinedButton(onClick = { statusMenu = true }) { Text("Reading status: " + readingStatus) }
+                    DropdownMenu(expanded = statusMenu, onDismissRequest = { statusMenu = false }) {
+                        listOf("Want to Read", "Currently Reading", "Finished").forEach { option ->
+                            DropdownMenuItem(text = { Text(option) }, onClick = { readingStatus = option; statusMenu = false })
+                        }
+                    }
+                }
             }
         },
-        confirmButton = { TextButton(onClick = { onSave(title.ifBlank { book.name }, author, series, genre, publisher) }, enabled = title.isNotBlank()) { Text("Save") } },
+        confirmButton = { TextButton(onClick = { onSave(title.ifBlank { book.name }, author, series, genre, publisher, readingStatus) }, enabled = title.isNotBlank()) { Text("Save") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     )
 }
