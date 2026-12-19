@@ -561,6 +561,8 @@ fun PdfReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
         }
     }
 
+    if (showAnnotations) BookAnnotationsDialog(book, database, "PDF page ${pageIndex + 1}", onDismiss = { showAnnotations = false })
+
     if (showPageJump && pageResult?.pageCount != null) {
         AlertDialog(
             onDismissRequest = { showPageJump = false; requestedPage = "" },
