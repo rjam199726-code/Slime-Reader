@@ -2,7 +2,15 @@
 
 An Android-first, local-first ebook reader project.
 
-## Alpha 0.7 status
+## Alpha 0.8 status
+
+Alpha 0.8 adds persistent appearance preferences using Android SharedPreferences:
+- Light/dark app theme is remembered after closing and reopening the app
+- Library grid/list choice is remembered
+- TXT reader font size is remembered (12–32 sp)
+- Preferences are stored locally on the device and do not require an account or network connection
+
+## Alpha 0.7 foundation
 
 The app currently includes:
 - Jetpack Compose library with grid/list layouts
@@ -45,4 +53,4 @@ The project currently uses Android Gradle Plugin 8.7.3 and Kotlin 2.0.21. Readiu
 
 App name: Slime Reader  
 Application ID: `com.slime.reader`  
-Version: `0.7.0-alpha`
+Version: `0.8.0-alpha`
