@@ -31,6 +31,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
@@ -183,6 +185,22 @@ fun TxtReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
     val scrollState = rememberScrollState(initial = savedPosition)
     val readerSettings = remember { ReaderSettings(context) }
     var fontSize by remember(book.id) { mutableIntStateOf(readerSettings.txtFontSize) }
+    var showAppearance by remember { mutableStateOf(false) }
+    var fontFamily by remember { mutableStateOf(readerSettings.txtFontFamily) }
+    var canvas by remember { mutableStateOf(readerSettings.txtCanvas) }
+    var lineSpacing by remember { mutableIntStateOf(readerSettings.txtLineSpacing) }
+    var alignment by remember { mutableStateOf(readerSettings.txtAlignment) }
+    val pageColor = when (canvas) {
+        "cream" -> Color(0xFFF2E7D2)
+        "dark" -> Color(0xFF171519)
+        else -> MaterialTheme.colorScheme.background
+    }
+    val pageTextColor = if (canvas == "dark") Color(0xFFF1EAF0) else if (canvas == "cream") Color(0xFF302820) else MaterialTheme.colorScheme.onBackground
+    val selectedFont = when (fontFamily) {
+        "sans" -> FontFamily.SansSerif
+        "mono" -> FontFamily.Monospace
+        else -> FontFamily.Serif
+    }
 
     LaunchedEffect(book.id, scrollState) {
         snapshotFlow { scrollState.value }.collect { database.saveProgress(book.id, it) }
@@ -193,6 +211,7 @@ fun TxtReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Back to library") }
                 Text(book.name, Modifier.weight(1f), maxLines = 1, fontWeight = FontWeight.SemiBold)
+                IconButton(onClick = { showAppearance = true }) { Icon(Icons.Default.Tune, "Reading appearance") }
                 IconButton(onClick = { fontSize = (fontSize - 1).coerceAtLeast(12); readerSettings.txtFontSize = fontSize }) { Icon(Icons.Default.TextDecrease, "Decrease text size") }
                 Text("$fontSize", fontSize = 12.sp)
                 IconButton(onClick = { fontSize = (fontSize + 1).coerceAtMost(32); readerSettings.txtFontSize = fontSize }) { Icon(Icons.Default.TextIncrease, "Increase text size") }
