@@ -53,8 +53,9 @@ fun SlimeReaderApp() {
     var books by remember { mutableStateOf(database.getBooks().map { Book(it.id, it.name, Uri.parse(it.uri), it.format) }) }
     var bookToRemove by remember { mutableStateOf<Book?>(null) }
     var query by remember { mutableStateOf("") }
-    var grid by remember { mutableStateOf(true) }
-    var dark by remember { mutableStateOf(false) }
+    val readerSettings = remember { ReaderSettings(context) }
+    var grid by remember { mutableStateOf(readerSettings.gridLayout) }
+    var dark by remember { mutableStateOf(readerSettings.darkTheme) }
     var selected by remember { mutableStateOf<Book?>(null) }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -101,7 +102,7 @@ fun SlimeReaderApp() {
                             Text("SLIME READER", fontSize = 12.sp, letterSpacing = 2.sp, color = MaterialTheme.colorScheme.primary)
                             Text("Your library.", fontSize = 30.sp, fontWeight = FontWeight.Bold)
                         }
-                        IconButton(onClick = { dark = !dark }) { Icon(if (dark) Icons.Default.LightMode else Icons.Default.DarkMode, "Toggle theme") }
+                        IconButton(onClick = { dark = !dark; readerSettings.darkTheme = dark }) { Icon(if (dark) Icons.Default.LightMode else Icons.Default.DarkMode, "Toggle theme") }
                     }
                     Spacer(Modifier.height(18.dp))
                     OutlinedTextField(
@@ -112,7 +113,7 @@ fun SlimeReaderApp() {
                     Spacer(Modifier.height(14.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("${books.size} books", Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        IconButton(onClick = { grid = !grid }) { Icon(if (grid) Icons.Default.ViewList else Icons.Default.GridView, "Change layout") }
+                        IconButton(onClick = { grid = !grid; readerSettings.gridLayout = grid }) { Icon(if (grid) Icons.Default.ViewList else Icons.Default.GridView, "Change layout") }
                         Button(onClick = { picker.launch(arrayOf("application/epub+zip", "application/pdf", "text/plain", "*/*")) }) {
                             Icon(Icons.Default.Add, null); Spacer(Modifier.width(6.dp)); Text("Import")
                         }
@@ -180,7 +181,8 @@ fun TxtReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
     }
     val savedPosition = remember(book.id) { database.getProgress(book.id) }
     val scrollState = rememberScrollState(initial = savedPosition)
-    var fontSize by remember { mutableStateOf(18) }
+    val readerSettings = remember { ReaderSettings(context) }
+    var fontSize by remember(book.id) { mutableIntStateOf(readerSettings.txtFontSize) }
 
     LaunchedEffect(book.id, scrollState) {
         snapshotFlow { scrollState.value }.collect { database.saveProgress(book.id, it) }
@@ -191,9 +193,9 @@ fun TxtReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Back to library") }
                 Text(book.name, Modifier.weight(1f), maxLines = 1, fontWeight = FontWeight.SemiBold)
-                IconButton(onClick = { fontSize = (fontSize - 1).coerceAtLeast(12) }) { Icon(Icons.Default.TextDecrease, "Decrease text size") }
+                IconButton(onClick = { fontSize = (fontSize - 1).coerceAtLeast(12); readerSettings.txtFontSize = fontSize }) { Icon(Icons.Default.TextDecrease, "Decrease text size") }
                 Text("$fontSize", fontSize = 12.sp)
-                IconButton(onClick = { fontSize = (fontSize + 1).coerceAtMost(32) }) { Icon(Icons.Default.TextIncrease, "Increase text size") }
+                IconButton(onClick = { fontSize = (fontSize + 1).coerceAtMost(32); readerSettings.txtFontSize = fontSize }) { Icon(Icons.Default.TextIncrease, "Increase text size") }
             }
         }
         if (loadedText == null) {
