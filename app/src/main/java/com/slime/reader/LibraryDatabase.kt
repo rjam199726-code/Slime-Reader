@@ -5,13 +5,14 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 
-data class BookRecord(val id: Long, val name: String, val uri: String, val format: String)
+data class BookRecord(val id: Long, val name: String, val uri: String, val format: String, val coverUri: String?)
 
-class LibraryDatabase(context: Context) : SQLiteOpenHelper(context.applicationContext, "slime_reader.db", null, 3) {
+class LibraryDatabase(context: Context) : SQLiteOpenHelper(context.applicationContext, "slime_reader.db", null, 4) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE books (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, uri TEXT NOT NULL UNIQUE, format TEXT NOT NULL)")
         db.execSQL("CREATE TABLE reading_progress (book_id INTEGER PRIMARY KEY, scroll_px INTEGER NOT NULL DEFAULT 0, FOREIGN KEY(book_id) REFERENCES books(id) ON DELETE CASCADE)")
         db.execSQL("CREATE TABLE epub_progress (book_id INTEGER PRIMARY KEY, locator_json TEXT NOT NULL, FOREIGN KEY(book_id) REFERENCES books(id) ON DELETE CASCADE)")
+        db.execSQL("ALTER TABLE books ADD COLUMN cover_uri TEXT")
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -37,15 +38,15 @@ class LibraryDatabase(context: Context) : SQLiteOpenHelper(context.applicationCo
         writableDatabase.insertWithOnConflict("epub_progress", null, values, SQLiteDatabase.CONFLICT_REPLACE)
     }
 
-    fun addBook(name: String, uri: String, format: String) {
-        val values = ContentValues().apply { put("name", name); put("uri", uri); put("format", format) }
+    fun addBook(name: String, uri: String, format: String, coverUri: String? = null) {
+        val values = ContentValues().apply { put("name", name); put("uri", uri); put("format", format); put("cover_uri", coverUri) }
         writableDatabase.insertWithOnConflict("books", null, values, SQLiteDatabase.CONFLICT_IGNORE)
     }
 
     fun getBooks(): List<BookRecord> {
         val result = mutableListOf<BookRecord>()
-        readableDatabase.query("books", arrayOf("id", "name", "uri", "format"), null, null, null, null, "id DESC").use { cursor ->
-            while (cursor.moveToNext()) result += BookRecord(cursor.getLong(0), cursor.getString(1), cursor.getString(2), cursor.getString(3))
+        readableDatabase.query("books", arrayOf("id", "name", "uri", "format", "cover_uri"), null, null, null, null, "id DESC").use { cursor ->
+            while (cursor.moveToNext()) result += BookRecord(cursor.getLong(0), cursor.getString(1), cursor.getString(2), cursor.getString(3), if (cursor.isNull(4)) null else cursor.getString(4))
         }
         return result
     }
