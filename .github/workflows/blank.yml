@@ -8,6 +8,7 @@ on:
     paths:
       - .github/workflows/blank.yml
       - app/src/main/java/com/slime/reader/MainActivity.kt
+      - app/src/main/java/com/slime/reader/EpubReader.kt
   workflow_dispatch:
 
 permissions:
