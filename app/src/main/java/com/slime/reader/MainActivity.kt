@@ -381,6 +381,8 @@ fun TxtReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
     var showAppearance by remember { mutableStateOf(false) }
     var showAnnotations by remember { mutableStateOf(false) }
     var showVocabulary by remember { mutableStateOf(false) }
+    var showTranslation by remember { mutableStateOf(false) }
+    var translationSelection by remember { mutableStateOf("") }
     var highlightRevision by remember(book.id) { mutableIntStateOf(0) }
     var fontFamily by remember { mutableStateOf(readerSettings.txtFontFamily) }
     var canvas by remember { mutableStateOf(readerSettings.txtCanvas) }
@@ -473,8 +475,8 @@ fun TxtReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
                                         highlightRevision++
                                     }
                                     4 -> {
-                                        val url = "https://translate.google.com/?sl=auto&tl=en&text=" + Uri.encode(selectedText) + "&op=translate"
-                                        viewContext.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse(url)))
+                                        translationSelection = selectedText
+                                        showTranslation = true
                                     }
                                     5 -> {
                                         database.addVocabulary(selectedText, "", "", "Auto-detect", "English", "", book.name)
@@ -519,6 +521,7 @@ fun TxtReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
 
     if (showAnnotations) BookAnnotationsDialog(book, database, "Scroll position: ${scrollState.value}px", onDismiss = { showAnnotations = false })
     if (showVocabulary) VocabularyDialog(database, book.name, onDismiss = { showVocabulary = false })
+    if (showTranslation) TranslationDialog(translationSelection, onDismiss = { showTranslation = false })
 
     if (showAppearance) {
         AlertDialog(
