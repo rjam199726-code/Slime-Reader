@@ -120,6 +120,7 @@ fun EpubReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
     var margins by remember(book.id) { mutableFloatStateOf(readerSettings.epubMargins) }
     var alignment by remember(book.id) { mutableStateOf(readerSettings.epubAlignment) }
     var showAppearance by remember(book.id) { mutableStateOf(false) }
+    var showAnnotations by remember(book.id) { mutableStateOf(false) }
 
     val loadResult by produceState<EpubLoadResult?>(initialValue = null, key1 = book.id) {
         value = withContext(Dispatchers.IO) {
@@ -162,6 +163,7 @@ fun EpubReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Back to library") }
                 Text(book.name, Modifier.weight(1f), maxLines = 1, fontWeight = FontWeight.SemiBold)
+                IconButton(onClick = { showAnnotations = true }) { Icon(Icons.Default.Bookmarks, "Highlights, bookmarks and notes") }
                 IconButton(onClick = { showAppearance = true }) { Icon(Icons.Default.Tune, "Reading appearance") }
                 IconButton(
                     onClick = { showContents = true },
@@ -218,6 +220,8 @@ fun EpubReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
             }
         }
     }
+
+    if (showAnnotations) BookAnnotationsDialog(book, database, "Saved EPUB reading location", onDismiss = { showAnnotations = false })
 
     if (showContents) {
         val publication = loadResult?.publication
