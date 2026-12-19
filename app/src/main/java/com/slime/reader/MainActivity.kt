@@ -130,6 +130,7 @@ fun SlimeReaderApp() {
                             Text("SLIME READER", fontSize = 12.sp, letterSpacing = 2.sp, color = MaterialTheme.colorScheme.primary)
                             Text("Your library.", fontSize = 30.sp, fontWeight = FontWeight.Bold)
                         }
+                        IconButton(onClick = { readingStats = database.getReadingStats(); showStats = true }) { Icon(Icons.Default.BarChart, "Reading statistics") }
                         IconButton(onClick = { dark = !dark; readerSettings.darkTheme = dark }) { Icon(if (dark) Icons.Default.LightMode else Icons.Default.DarkMode, "Toggle theme") }
                     }
                     Spacer(Modifier.height(18.dp))
