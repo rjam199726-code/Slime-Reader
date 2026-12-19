@@ -190,12 +190,17 @@ fun TxtReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
     var canvas by remember { mutableStateOf(readerSettings.txtCanvas) }
     var lineSpacing by remember { mutableIntStateOf(readerSettings.txtLineSpacing) }
     var alignment by remember { mutableStateOf(readerSettings.txtAlignment) }
+
     val pageColor = when (canvas) {
         "cream" -> Color(0xFFF2E7D2)
         "dark" -> Color(0xFF171519)
         else -> MaterialTheme.colorScheme.background
     }
-    val pageTextColor = if (canvas == "dark") Color(0xFFF1EAF0) else if (canvas == "cream") Color(0xFF302820) else MaterialTheme.colorScheme.onBackground
+    val pageTextColor = when (canvas) {
+        "cream" -> Color(0xFF302820)
+        "dark" -> Color(0xFFF1EAF0)
+        else -> MaterialTheme.colorScheme.onBackground
+    }
     val selectedFont = when (fontFamily) {
         "sans" -> FontFamily.SansSerif
         "mono" -> FontFamily.Monospace
@@ -206,7 +211,7 @@ fun TxtReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
         snapshotFlow { scrollState.value }.collect { database.saveProgress(book.id, it) }
     }
 
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().background(pageColor)) {
         Surface(shadowElevation = 2.dp) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Back to library") }
@@ -224,13 +229,49 @@ fun TxtReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
                 text = loadedText!!,
                 modifier = Modifier.fillMaxSize().verticalScroll(scrollState).padding(horizontal = 24.dp, vertical = 28.dp),
                 fontSize = fontSize.sp,
-                lineHeight = (fontSize * 1.65).sp,
-                color = MaterialTheme.colorScheme.onBackground
+                lineHeight = (fontSize * lineSpacing / 100f).sp,
+                fontFamily = selectedFont,
+                textAlign = if (alignment == "justify") TextAlign.Justify else TextAlign.Start,
+                color = pageTextColor
             )
         }
     }
-}
 
+    if (showAppearance) {
+        AlertDialog(
+            onDismissRequest = { showAppearance = false },
+            title = { Text("Reading appearance") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Font")
+                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        TextButton(onClick = { fontFamily = "serif"; readerSettings.txtFontFamily = fontFamily }) { Text("Serif") }
+                        TextButton(onClick = { fontFamily = "sans"; readerSettings.txtFontFamily = fontFamily }) { Text("Sans") }
+                        TextButton(onClick = { fontFamily = "mono"; readerSettings.txtFontFamily = fontFamily }) { Text("Mono") }
+                    }
+                    Text("Page color")
+                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        TextButton(onClick = { canvas = "paper"; readerSettings.txtCanvas = canvas }) { Text("Default") }
+                        TextButton(onClick = { canvas = "cream"; readerSettings.txtCanvas = canvas }) { Text("Cream") }
+                        TextButton(onClick = { canvas = "dark"; readerSettings.txtCanvas = canvas }) { Text("Dark") }
+                    }
+                    Text("Line spacing")
+                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        TextButton(onClick = { lineSpacing = 140; readerSettings.txtLineSpacing = lineSpacing }) { Text("Compact") }
+                        TextButton(onClick = { lineSpacing = 165; readerSettings.txtLineSpacing = lineSpacing }) { Text("Normal") }
+                        TextButton(onClick = { lineSpacing = 195; readerSettings.txtLineSpacing = lineSpacing }) { Text("Relaxed") }
+                    }
+                    Text("Alignment")
+                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        TextButton(onClick = { alignment = "start"; readerSettings.txtAlignment = alignment }) { Text("Left") }
+                        TextButton(onClick = { alignment = "justify"; readerSettings.txtAlignment = alignment }) { Text("Justified") }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showAppearance = false }) { Text("Done") } }
+        )
+    }
+}
 
 data class PdfPageResult(val bitmap: Bitmap?, val pageCount: Int, val error: String? = null)
 
