@@ -54,7 +54,8 @@ private fun languageName(code: String): String =
 @Composable
 fun TranslationDialog(
     selectedText: String,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onTranslationResult: ((String) -> Unit)? = null
 ) {
     var target by remember(selectedText) { mutableStateOf(slimeTranslationLanguages.first()) }
     var detectedSource by remember(selectedText) { mutableStateOf<String?>(null) }
@@ -128,6 +129,7 @@ fun TranslationDialog(
                                 detectedSource = sourceCode
                                 if (sourceCode == target.code) {
                                     translatedText = selectedText
+                                    onTranslationResult?.invoke(selectedText)
                                     translating = false
                                     status = "The selected text is already in ${target.name}."
                                 } else if (sourceCode !in slimeTranslationLanguages.map { it.code }) {
@@ -147,6 +149,7 @@ fun TranslationDialog(
                                             translator.translate(selectedText)
                                                 .addOnSuccessListener { result ->
                                                     translatedText = result
+                                                    onTranslationResult?.invoke(result)
                                                     translating = false
                                                     status = "${languageName(sourceCode)} → ${target.name}"
                                                     translator.close()
