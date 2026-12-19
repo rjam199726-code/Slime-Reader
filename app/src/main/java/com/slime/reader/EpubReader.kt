@@ -241,7 +241,7 @@ fun EpubReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
                         runCatching { publication.positions() }.getOrDefault(emptyList())
                     }
                 }
-                LaunchedEffect(navigator) {
+                LaunchedEffect(navigator, positionList.size) {
                     navigator?.currentLocator?.collect { locator ->
                         currentLocator = locator
                         database.saveEpubLocator(book.id, locator.toJSON().toString())
