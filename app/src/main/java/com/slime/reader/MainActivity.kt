@@ -852,7 +852,7 @@ fun BookAnnotationsDialog(book: Book, database: LibraryDatabase, location: Strin
         title = { Text("Highlights, bookmarks & notes") },
         text = {
             Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Select text in the TXT reader and choose a color to create a real highlight. This list also stores bookmarks and notes. $location", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Select text in the EPUB or TXT reader and choose a color to create a real highlight. This list also stores bookmarks and notes. $location", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Box {
                     OutlinedButton(onClick = { typeMenu = true }) { Text(type) }
                     DropdownMenu(expanded = typeMenu, onDismissRequest = { typeMenu = false }) {
