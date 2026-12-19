@@ -83,7 +83,7 @@ fun SlimeReaderApp() {
                 } else if (selected!!.format == "PDF") {
                     PdfReader(book = selected!!, database = database, onBack = { selected = null })
                 } else if (selected!!.format == "EPUB") {
-                    EpubReader(book = selected!!, onBack = { selected = null })
+                    EpubReader(book = selected!!, database = database, onBack = { selected = null })
                 } else {
                     Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                         IconButton(onClick = { selected = null }) { Icon(Icons.Default.ArrowBack, "Back") }
