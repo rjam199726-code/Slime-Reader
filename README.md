@@ -2,6 +2,18 @@
 
 An Android-first, local-first ebook reader project.
 
+## Alpha 1.4 status
+
+Alpha 1.4 introduces custom collections (shelves):
+- Create named shelves for any reading category
+- Assign one book to multiple shelves from its book-details editor
+- Browse a shelf using the collection chips above the library
+- Manage and delete shelves without deleting the books inside them
+- Collection membership is stored locally in SQLite
+- Database version 7 creates the collections and book-to-collection relationship tables
+
+These changes have not yet been compiled or device-tested.
+
 ## Alpha 1.3 status
 
 Alpha 1.3 adds basic library organization:
@@ -110,4 +122,4 @@ The project currently uses Android Gradle Plugin 8.7.3 and Kotlin 2.0.21. Readiu
 
 App name: Slime Reader  
 Application ID: `com.slime.reader`  
-Version: `1.2.0-alpha`
+Version: `1.4.0-alpha`
