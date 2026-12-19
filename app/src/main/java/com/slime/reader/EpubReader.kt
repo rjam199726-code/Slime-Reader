@@ -27,6 +27,8 @@ import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Translate
+import androidx.compose.material.icons.filled.ChevronLeft
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -40,6 +42,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.SideEffect
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.runtime.LaunchedEffect
@@ -59,6 +62,7 @@ import androidx.fragment.app.FragmentActivity
 import androidx.fragment.compose.AndroidFragment
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import org.readium.r2.navigator.Decoration
@@ -177,6 +181,7 @@ fun EpubReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
 
     var navigator by remember(book.id) { mutableStateOf<EpubNavigatorFragment?>(null) }
     val readerScope = rememberCoroutineScope()
+    var currentLocator by remember(book.id) { mutableStateOf<Locator?>(null) }
     var showContents by remember(book.id) { mutableStateOf(false) }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
@@ -231,6 +236,23 @@ fun EpubReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
             }
             else -> {
                 val publication = loadResult!!.publication!!
+                val positionList by produceState<List<Locator>>(initialValue = emptyList(), key1 = publication) {
+                    value = withContext(Dispatchers.IO) {
+                        runCatching { publication.positions() }.getOrDefault(emptyList())
+                    }
+                }
+                LaunchedEffect(navigator) {
+                    navigator?.currentLocator?.collect { locator ->
+                        currentLocator = locator
+                        database.saveEpubLocator(book.id, locator.toJSON().toString())
+                        val total = positionList.size
+                        val position = locator.locations.position
+                        if (total > 0 && position != null) {
+                            database.saveBookProgress(book.id, (position * 100f / total).toInt().coerceIn(0, 100))
+                        }
+                    }
+                }
+                val currentPosition = currentLocator?.locations?.position
                 val savedLocator = remember(book.id) {
                     database.getEpubLocator(book.id)?.let { saved ->
                         runCatching { Locator.fromJSON(JSONObject(saved)) }.getOrNull()
@@ -321,6 +343,7 @@ fun EpubReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
                             selectionActionModeCallback = selectionCallback
                         )
                     )
+                Column(Modifier.weight(1f).fillMaxWidth()) {
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                 AndroidFragment<EpubNavigatorFragment>(
                     modifier = Modifier.fillMaxSize(),
@@ -351,6 +374,30 @@ fun EpubReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
                         Modifier.align(Alignment.TopCenter).fillMaxWidth().height(24.dp)
                             .clickable { showReaderToolbar = true }
                     )
+                }
+                }
+                if (verticalScroll && positionList.isNotEmpty()) {
+                    val index = ((currentPosition ?: 1) - 1).coerceIn(0, positionList.lastIndex)
+                    Surface(shadowElevation = 3.dp) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            IconButton(
+                                onClick = { if (index > 0) navigator?.go(positionList[index - 1]) },
+                                enabled = index > 0
+                            ) { Icon(Icons.Default.ChevronLeft, "Previous reading position") }
+                            Text(
+                                "Position ${index + 1} of ${positionList.size}",
+                                style = MaterialTheme.typography.labelLarge
+                            )
+                            IconButton(
+                                onClick = { if (index < positionList.lastIndex) navigator?.go(positionList[index + 1]) },
+                                enabled = index < positionList.lastIndex
+                            ) { Icon(Icons.Default.ChevronRight, "Next reading position") }
+                        }
+                    }
                 }
                 }
             }
