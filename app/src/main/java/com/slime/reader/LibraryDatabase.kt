@@ -10,9 +10,9 @@ data class BookAnnotation(val id: Long, val bookId: Long, val type: String, val 
 data class VocabularyEntry(val id: Long, val word: String, val definition: String, val translation: String, val sourceLanguage: String, val targetLanguage: String, val example: String, val bookTitle: String, val createdAt: Long)
 data class ReadingStats(val totalSeconds: Long, val sessionCount: Int, val booksOpened: Int, val finishedBooks: Int)
 
-data class BookRecord(val id: Long, val name: String, val uri: String, val format: String, val coverUri: String?, val author: String, val series: String, val genre: String, val publisher: String, val readingStatus: String, val progressPercent: Int, val lastReadAt: Long)
+data class BookRecord(val id: Long, val name: String, val uri: String, val format: String, val coverUri: String?, val author: String, val series: String, val genre: String, val publisher: String, val readingStatus: String, val progressPercent: Int, val lastReadAt: Long, val manualOrder: Int)
 
-class LibraryDatabase(context: Context) : SQLiteOpenHelper(context.applicationContext, "slime_reader.db", null, 11) {
+class LibraryDatabase(context: Context) : SQLiteOpenHelper(context.applicationContext, "slime_reader.db", null, 12) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE books (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, uri TEXT NOT NULL UNIQUE, format TEXT NOT NULL)")
         db.execSQL("CREATE TABLE reading_progress (book_id INTEGER PRIMARY KEY, scroll_px INTEGER NOT NULL DEFAULT 0, FOREIGN KEY(book_id) REFERENCES books(id) ON DELETE CASCADE)")
@@ -23,6 +23,7 @@ class LibraryDatabase(context: Context) : SQLiteOpenHelper(context.applicationCo
         db.execSQL("ALTER TABLE books ADD COLUMN genre TEXT NOT NULL DEFAULT ''")
         db.execSQL("ALTER TABLE books ADD COLUMN publisher TEXT NOT NULL DEFAULT ''")
         db.execSQL("ALTER TABLE books ADD COLUMN reading_status TEXT NOT NULL DEFAULT 'Want to Read'")
+        db.execSQL("ALTER TABLE books ADD COLUMN manual_order INTEGER NOT NULL DEFAULT 0")
         db.execSQL("CREATE TABLE collections (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE)")
         db.execSQL("CREATE TABLE book_collections (book_id INTEGER NOT NULL, collection_id INTEGER NOT NULL, PRIMARY KEY(book_id, collection_id), FOREIGN KEY(book_id) REFERENCES books(id) ON DELETE CASCADE, FOREIGN KEY(collection_id) REFERENCES collections(id) ON DELETE CASCADE)")
         db.execSQL("CREATE TABLE reading_sessions (id INTEGER PRIMARY KEY AUTOINCREMENT, book_id INTEGER NOT NULL, started_at INTEGER NOT NULL, duration_seconds INTEGER NOT NULL, FOREIGN KEY(book_id) REFERENCES books(id) ON DELETE CASCADE)")
@@ -56,6 +57,7 @@ class LibraryDatabase(context: Context) : SQLiteOpenHelper(context.applicationCo
         if (oldVersion < 9) db.execSQL("CREATE TABLE book_progress (book_id INTEGER PRIMARY KEY, progress_percent INTEGER NOT NULL DEFAULT 0, last_read_at INTEGER NOT NULL DEFAULT 0, FOREIGN KEY(book_id) REFERENCES books(id) ON DELETE CASCADE)")
         if (oldVersion < 10) db.execSQL("CREATE TABLE annotations (id INTEGER PRIMARY KEY AUTOINCREMENT, book_id INTEGER NOT NULL, type TEXT NOT NULL, content TEXT NOT NULL DEFAULT '', location TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL, FOREIGN KEY(book_id) REFERENCES books(id) ON DELETE CASCADE)")
         if (oldVersion < 11) db.execSQL("CREATE TABLE vocabulary (id INTEGER PRIMARY KEY AUTOINCREMENT, word TEXT NOT NULL, definition TEXT NOT NULL DEFAULT '', translation TEXT NOT NULL DEFAULT '', source_language TEXT NOT NULL DEFAULT '', target_language TEXT NOT NULL DEFAULT '', example TEXT NOT NULL DEFAULT '', book_title TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL)")
+        if (oldVersion < 12) db.execSQL("ALTER TABLE books ADD COLUMN manual_order INTEGER NOT NULL DEFAULT 0")
     }
 
     fun getEpubLocator(bookId: Long): String? {
@@ -79,8 +81,8 @@ class LibraryDatabase(context: Context) : SQLiteOpenHelper(context.applicationCo
 
     fun getBooks(): List<BookRecord> {
         val result = mutableListOf<BookRecord>()
-        readableDatabase.query("books", arrayOf("id", "name", "uri", "format", "cover_uri", "author", "series", "genre", "publisher", "reading_status"), null, null, null, null, "id DESC").use { cursor ->
-            while (cursor.moveToNext()) result += BookRecord(cursor.getLong(0), cursor.getString(1), cursor.getString(2), cursor.getString(3), if (cursor.isNull(4)) null else cursor.getString(4), cursor.getString(5), cursor.getString(6), cursor.getString(7), cursor.getString(8), cursor.getString(9), getProgressPercent(cursor.getLong(0)), getLastReadAt(cursor.getLong(0)))
+        readableDatabase.query("books", arrayOf("id", "name", "uri", "format", "cover_uri", "author", "series", "genre", "publisher", "reading_status", "manual_order"), null, null, null, null, "manual_order ASC, id DESC").use { cursor ->
+            while (cursor.moveToNext()) result += BookRecord(cursor.getLong(0), cursor.getString(1), cursor.getString(2), cursor.getString(3), if (cursor.isNull(4)) null else cursor.getString(4), cursor.getString(5), cursor.getString(6), cursor.getString(7), cursor.getString(8), cursor.getString(9), getProgressPercent(cursor.getLong(0)), getLastReadAt(cursor.getLong(0)), cursor.getInt(10))
         }
         return result
     }
@@ -101,6 +103,25 @@ class LibraryDatabase(context: Context) : SQLiteOpenHelper(context.applicationCo
     fun addCollection(name: String): Long {
         val values = ContentValues().apply { put("name", name.trim()) }
         return writableDatabase.insertWithOnConflict("collections", null, values, SQLiteDatabase.CONFLICT_IGNORE)
+    }
+
+    fun addBookToCollection(bookId: Long, collectionId: Long) {
+        val values = ContentValues().apply { put("book_id", bookId); put("collection_id", collectionId) }
+        writableDatabase.insertWithOnConflict("book_collections", null, values, SQLiteDatabase.CONFLICT_IGNORE)
+    }
+
+    fun saveManualOrder(bookIds: List<Long>) {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            bookIds.forEachIndexed { index, bookId ->
+                val values = ContentValues().apply { put("manual_order", index) }
+                db.update("books", values, "id = ?", arrayOf(bookId.toString()))
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
     }
 
     fun deleteCollection(id: Long) {
