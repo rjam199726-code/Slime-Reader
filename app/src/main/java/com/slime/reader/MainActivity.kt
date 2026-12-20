@@ -1047,7 +1047,7 @@ fun ManualBookSortScreen(
             IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Back") }
             Column(Modifier.weight(1f)) {
                 Text("Rearrange books", fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                Text("Hold a grip and drag, or use the arrows.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Touch and hold anywhere on a book, then drag it.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             TextButton(onClick = { onSave(ordered.map { it.id }) }) { Text("Save") }
         }
@@ -1070,38 +1070,37 @@ fun ManualBookSortScreen(
                     color = if (isDragging) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
                     shape = RoundedCornerShape(14.dp),
                     tonalElevation = if (isDragging) 4.dp else 0.dp,
-                    modifier = Modifier.fillMaxWidth().animateItem()
+                    modifier = Modifier.fillMaxWidth()
+                        .pointerInput(book.id) {
+                            detectDragGesturesAfterLongPress(
+                                onDragStart = {
+                                    draggingId = book.id
+                                    currentIndex = ordered.indexOfFirst { it.id == book.id }.coerceAtLeast(0)
+                                    dragDistance = 0f
+                                },
+                                onDragEnd = { draggingId = null; dragDistance = 0f },
+                                onDragCancel = { draggingId = null; dragDistance = 0f }
+                            ) { change, amount ->
+                                change.consume()
+                                dragDistance += amount.y
+                                val step = 89.dp.toPx()
+                                while (dragDistance >= step && currentIndex < ordered.lastIndex) {
+                                    moveBook(currentIndex, currentIndex + 1)
+                                    currentIndex += 1
+                                    dragDistance -= step
+                                }
+                                while (dragDistance <= -step && currentIndex > 0) {
+                                    moveBook(currentIndex, currentIndex - 1)
+                                    currentIndex -= 1
+                                    dragDistance += step
+                                }
+                            }
+                        }
+                        .animateItem()
                 ) {
                     Row(Modifier.height(82.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            Modifier.size(48.dp).pointerInput(book.id) {
-                                detectDragGesturesAfterLongPress(
-                                    onDragStart = {
-                                        draggingId = book.id
-                                        currentIndex = ordered.indexOfFirst { it.id == book.id }.coerceAtLeast(0)
-                                        dragDistance = 0f
-                                    },
-                                    onDragEnd = { draggingId = null; dragDistance = 0f },
-                                    onDragCancel = { draggingId = null; dragDistance = 0f }
-                                ) { change, amount ->
-                                    change.consume()
-                                    dragDistance += amount.y
-                                    val step = 89.dp.toPx()
-                                    while (dragDistance >= step && currentIndex < ordered.lastIndex) {
-                                        moveBook(currentIndex, currentIndex + 1)
-                                        currentIndex += 1
-                                        dragDistance -= step
-                                    }
-                                    while (dragDistance <= -step && currentIndex > 0) {
-                                        moveBook(currentIndex, currentIndex - 1)
-                                        currentIndex -= 1
-                                        dragDistance += step
-                                    }
-                                }
-                            },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(Icons.Default.DragIndicator, "Hold and drag to reorder", tint = if (isDragging) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(30.dp))
+                        Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                            Icon(Icons.Default.DragIndicator, "Drag handle", tint = if (isDragging) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(30.dp))
                         }
                         BookCover(book, Modifier.size(42.dp, 58.dp))
                         Spacer(Modifier.width(10.dp))
