@@ -1036,12 +1036,18 @@ fun ManualBookSortScreen(
     var dragDistance by remember { mutableFloatStateOf(0f) }
     var currentIndex by remember { mutableIntStateOf(-1) }
 
+    fun moveBook(from: Int, to: Int) {
+        if (from !in ordered.indices || to !in ordered.indices || from == to) return
+        val moving = ordered.removeAt(from)
+        ordered.add(to, moving)
+    }
+
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Back") }
             Column(Modifier.weight(1f)) {
                 Text("Rearrange books", fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                Text("Touch and hold the grip, then drag.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Hold a grip and drag, or use the arrows.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             TextButton(onClick = { onSave(ordered.map { it.id }) }) { Text("Save") }
         }
@@ -1054,7 +1060,7 @@ fun ManualBookSortScreen(
                 }
             }
         } else {
-            Text("Your books will appear in this exact order on the shelf.", modifier = Modifier.padding(bottom = 10.dp), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Changes are saved when you tap Save.", modifier = Modifier.padding(bottom = 10.dp), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         LazyColumn(verticalArrangement = Arrangement.spacedBy(7.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
             items(ordered, key = { it.id }) { book ->
@@ -1066,9 +1072,9 @@ fun ManualBookSortScreen(
                     tonalElevation = if (isDragging) 4.dp else 0.dp,
                     modifier = Modifier.fillMaxWidth().animateItem()
                 ) {
-                    Row(Modifier.height(78.dp).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.height(82.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                         Box(
-                            Modifier.size(44.dp).pointerInput(book.id, ordered.size) {
+                            Modifier.size(48.dp).pointerInput(book.id) {
                                 detectDragGesturesAfterLongPress(
                                     onDragStart = {
                                         draggingId = book.id
@@ -1080,33 +1086,38 @@ fun ManualBookSortScreen(
                                 ) { change, amount ->
                                     change.consume()
                                     dragDistance += amount.y
-                                    val step = 78.dp.toPx()
+                                    val step = 89.dp.toPx()
                                     while (dragDistance >= step && currentIndex < ordered.lastIndex) {
-                                        val moving = ordered.removeAt(currentIndex)
+                                        moveBook(currentIndex, currentIndex + 1)
                                         currentIndex += 1
-                                        ordered.add(currentIndex, moving)
                                         dragDistance -= step
                                     }
                                     while (dragDistance <= -step && currentIndex > 0) {
-                                        val moving = ordered.removeAt(currentIndex)
+                                        moveBook(currentIndex, currentIndex - 1)
                                         currentIndex -= 1
-                                        ordered.add(currentIndex, moving)
                                         dragDistance += step
                                     }
                                 }
                             },
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(Icons.Default.DragIndicator, "Hold and drag to reorder", tint = if (isDragging) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(28.dp))
+                            Icon(Icons.Default.DragIndicator, "Hold and drag to reorder", tint = if (isDragging) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(30.dp))
                         }
-                        Spacer(Modifier.width(10.dp))
                         BookCover(book, Modifier.size(42.dp, 58.dp))
-                        Spacer(Modifier.width(12.dp))
+                        Spacer(Modifier.width(10.dp))
                         Column(Modifier.weight(1f)) {
                             Text(book.name, maxLines = 2, fontWeight = FontWeight.SemiBold)
                             Text(if (book.author.isNotBlank()) book.author else book.format, maxLines = 1, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        Text("${index + 1}", fontWeight = FontWeight.Bold, color = if (isDragging) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            IconButton(onClick = { moveBook(index, index - 1) }, enabled = index > 0, modifier = Modifier.size(36.dp)) {
+                                Icon(Icons.Default.KeyboardArrowUp, "Move up")
+                            }
+                            IconButton(onClick = { moveBook(index, index + 1) }, enabled = index < ordered.lastIndex, modifier = Modifier.size(36.dp)) {
+                                Icon(Icons.Default.KeyboardArrowDown, "Move down")
+                            }
+                        }
+                        Text("${index + 1}", fontWeight = FontWeight.Bold, color = if (isDragging) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 3.dp))
                     }
                 }
             }
