@@ -4,6 +4,9 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import java.io.File
+import java.io.InputStream
+import java.io.OutputStream
 
 data class CollectionRecord(val id: Long, val name: String)
 data class BookAnnotation(val id: Long, val bookId: Long, val type: String, val content: String, val location: String, val createdAt: Long)
@@ -12,7 +15,7 @@ data class ReadingStats(val totalSeconds: Long, val sessionCount: Int, val books
 
 data class BookRecord(val id: Long, val name: String, val uri: String, val format: String, val coverUri: String?, val author: String, val series: String, val genre: String, val publisher: String, val readingStatus: String, val progressPercent: Int, val lastReadAt: Long, val manualOrder: Int)
 
-class LibraryDatabase(context: Context) : SQLiteOpenHelper(context.applicationContext, "slime_reader.db", null, 12) {
+class LibraryDatabase(private val appContext: Context) : SQLiteOpenHelper(appContext.applicationContext, "slime_reader.db", null, 12) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE books (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, uri TEXT NOT NULL UNIQUE, format TEXT NOT NULL)")
         db.execSQL("CREATE TABLE reading_progress (book_id INTEGER PRIMARY KEY, scroll_px INTEGER NOT NULL DEFAULT 0, FOREIGN KEY(book_id) REFERENCES books(id) ON DELETE CASCADE)")
@@ -273,4 +276,47 @@ class LibraryDatabase(context: Context) : SQLiteOpenHelper(context.applicationCo
         writableDatabase.delete("book_progress", "book_id = ?", arrayOf(id.toString()))
         writableDatabase.delete("books", "id = ?", arrayOf(id.toString()))
     }
+
+    fun exportBackup(output: OutputStream) {
+        val db = writableDatabase
+        db.rawQuery("PRAGMA wal_checkpoint(FULL)", null).use { it.moveToFirst() }
+        close()
+        appContext.getDatabasePath("slime_reader.db").inputStream().use { it.copyTo(output) }
+        output.flush()
+    }
+
+    fun restoreBackup(input: InputStream) {
+        val databaseFile = appContext.getDatabasePath("slime_reader.db")
+        val temporaryFile = File(appContext.cacheDir, "slime-reader-restore-" + System.currentTimeMillis() + ".db")
+        try {
+            input.use { source -> temporaryFile.outputStream().use { destination -> source.copyTo(destination) } }
+            val checkDb = SQLiteDatabase.openDatabase(temporaryFile.absolutePath, null, SQLiteDatabase.OPEN_READONLY)
+            try {
+                checkDb.rawQuery("PRAGMA integrity_check", null).use { cursor ->
+                    if (!cursor.moveToFirst() || cursor.getString(0) != "ok") {
+                        throw IllegalArgumentException("The selected file is not a valid Slime Reader database backup.")
+                    }
+                }
+                val requiredTables = setOf("books", "reading_progress", "epub_progress", "collections", "book_collections", "reading_sessions", "book_progress", "annotations", "vocabulary")
+                val foundTables = mutableSetOf<String>()
+                checkDb.rawQuery("SELECT name FROM sqlite_master WHERE type = 'table'", null).use { cursor ->
+                    while (cursor.moveToNext()) foundTables += cursor.getString(0)
+                }
+                if (!foundTables.containsAll(requiredTables)) {
+                    throw IllegalArgumentException("This database backup is missing Slime Reader data tables.")
+                }
+            } finally {
+                checkDb.close()
+            }
+            close()
+            databaseFile.parentFile?.mkdirs()
+            temporaryFile.copyTo(databaseFile, overwrite = true)
+            File(databaseFile.absolutePath + "-wal").delete()
+            File(databaseFile.absolutePath + "-shm").delete()
+            writableDatabase
+        } finally {
+            temporaryFile.delete()
+        }
+    }
+
 }
