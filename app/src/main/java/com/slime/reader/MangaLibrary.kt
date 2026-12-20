@@ -4,6 +4,8 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import android.graphics.BitmapFactory
+import android.net.Uri
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -14,7 +16,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -23,21 +24,57 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
 
-data class MangaSeriesRecord(val id: Long, val title: String, val author: String, val description: String, val sourceName: String, val status: String)
-data class MangaChapterRecord(val id: Long, val mangaId: Long, val title: String, val chapterNumber: Double, val sourceUrl: String, val isRead: Boolean, val isDownloaded: Boolean)
+data class MangaSeriesRecord(
+    val id: Long, val title: String, val author: String, val description: String,
+    val sourceName: String, val status: String, val sourceUrl: String = "",
+    val coverUrl: String = "", val genres: String = ""
+)
+data class MangaChapterRecord(
+    val id: Long, val mangaId: Long, val title: String, val chapterNumber: Double,
+    val sourceUrl: String, val isRead: Boolean, val isDownloaded: Boolean,
+    val language: String = "", val groupName: String = "", val volume: String = ""
+)
+data class MangaDexImport(
+    val mangaId: String, val title: String, val author: String, val description: String,
+    val status: String, val coverUrl: String, val genres: String,
+    val chapters: List<MangaDexChapter>
+)
+data class MangaDexChapter(
+    val id: String, val title: String, val number: Double, val volume: String,
+    val language: String, val groupName: String
+)
 
-class MangaDatabase(context: Context) : SQLiteOpenHelper(context.applicationContext, "slime_manga.db", null, 1) {
+class MangaDatabase(context: Context) : SQLiteOpenHelper(context.applicationContext, "slime_manga.db", null, 2) {
     override fun onCreate(db: SQLiteDatabase) {
-        db.execSQL("CREATE TABLE manga_series (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, author TEXT NOT NULL DEFAULT '', description TEXT NOT NULL DEFAULT '', source_name TEXT NOT NULL DEFAULT 'Local', status TEXT NOT NULL DEFAULT 'Plan to Read')")
-        db.execSQL("CREATE TABLE manga_chapters (id INTEGER PRIMARY KEY AUTOINCREMENT, manga_id INTEGER NOT NULL, title TEXT NOT NULL, chapter_number REAL NOT NULL DEFAULT 0, source_url TEXT NOT NULL DEFAULT '', is_read INTEGER NOT NULL DEFAULT 0, is_downloaded INTEGER NOT NULL DEFAULT 0, FOREIGN KEY(manga_id) REFERENCES manga_series(id) ON DELETE CASCADE)")
+        db.execSQL("CREATE TABLE manga_series (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, author TEXT NOT NULL DEFAULT '', description TEXT NOT NULL DEFAULT '', source_name TEXT NOT NULL DEFAULT 'Local', status TEXT NOT NULL DEFAULT 'Plan to Read', source_url TEXT NOT NULL DEFAULT '', source_id TEXT NOT NULL DEFAULT '', cover_url TEXT NOT NULL DEFAULT '', genres TEXT NOT NULL DEFAULT '')")
+        db.execSQL("CREATE TABLE manga_chapters (id INTEGER PRIMARY KEY AUTOINCREMENT, manga_id INTEGER NOT NULL, title TEXT NOT NULL, chapter_number REAL NOT NULL DEFAULT 0, source_url TEXT NOT NULL DEFAULT '', is_read INTEGER NOT NULL DEFAULT 0, is_downloaded INTEGER NOT NULL DEFAULT 0, chapter_id TEXT NOT NULL DEFAULT '', language TEXT NOT NULL DEFAULT '', group_name TEXT NOT NULL DEFAULT '', volume TEXT NOT NULL DEFAULT '', FOREIGN KEY(manga_id) REFERENCES manga_series(id) ON DELETE CASCADE)")
+        db.execSQL("CREATE UNIQUE INDEX manga_chapter_source_id ON manga_chapters(chapter_id) WHERE chapter_id != ''")
     }
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion < 2) {
+            db.execSQL("ALTER TABLE manga_series ADD COLUMN source_url TEXT NOT NULL DEFAULT ''")
+            db.execSQL("ALTER TABLE manga_series ADD COLUMN source_id TEXT NOT NULL DEFAULT ''")
+            db.execSQL("ALTER TABLE manga_series ADD COLUMN cover_url TEXT NOT NULL DEFAULT ''")
+            db.execSQL("ALTER TABLE manga_series ADD COLUMN genres TEXT NOT NULL DEFAULT ''")
+            db.execSQL("ALTER TABLE manga_chapters ADD COLUMN chapter_id TEXT NOT NULL DEFAULT ''")
+            db.execSQL("ALTER TABLE manga_chapters ADD COLUMN language TEXT NOT NULL DEFAULT ''")
+            db.execSQL("ALTER TABLE manga_chapters ADD COLUMN group_name TEXT NOT NULL DEFAULT ''")
+            db.execSQL("ALTER TABLE manga_chapters ADD COLUMN volume TEXT NOT NULL DEFAULT ''")
+            db.execSQL("CREATE UNIQUE INDEX manga_chapter_source_id ON manga_chapters(chapter_id) WHERE chapter_id != ''")
+        }
+    }
 
     fun getMangaSeries(): List<MangaSeriesRecord> {
         val rows = mutableListOf<MangaSeriesRecord>()
-        readableDatabase.query("manga_series", arrayOf("id","title","author","description","source_name","status"), null,null,null,null,"title COLLATE NOCASE ASC").use { c ->
-            while (c.moveToNext()) rows += MangaSeriesRecord(c.getLong(0),c.getString(1),c.getString(2),c.getString(3),c.getString(4),c.getString(5))
+        readableDatabase.query("manga_series", arrayOf("id","title","author","description","source_name","status","source_url","cover_url","genres"), null,null,null,null,"title COLLATE NOCASE ASC").use { c ->
+            while (c.moveToNext()) rows += MangaSeriesRecord(c.getLong(0),c.getString(1),c.getString(2),c.getString(3),c.getString(4),c.getString(5),c.getString(6),c.getString(7),c.getString(8))
         }
         return rows
     }
@@ -45,10 +82,36 @@ class MangaDatabase(context: Context) : SQLiteOpenHelper(context.applicationCont
         val values = ContentValues().apply { put("title",title.trim()); put("author",author.trim()); put("description",description.trim()); put("source_name",source.trim().ifBlank { "Local" }) }
         return writableDatabase.insert("manga_series",null,values)
     }
+    fun importMangaDex(manga: MangaDexImport): Long {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            val existing = db.query("manga_series", arrayOf("id"), "source_id = ?", arrayOf(manga.mangaId), null, null, null).use { if (it.moveToFirst()) it.getLong(0) else null }
+            val values = ContentValues().apply {
+                put("title",manga.title); put("author",manga.author); put("description",manga.description)
+                put("source_name","MangaDex"); put("source_url","https://mangadex.org/title/${manga.mangaId}")
+                put("source_id",manga.mangaId); put("cover_url",manga.coverUrl); put("genres",manga.genres)
+                if (existing == null) put("status","Plan to Read")
+            }
+            val seriesId = if (existing == null) db.insertOrThrow("manga_series",null,values) else {
+                db.update("manga_series",values,"id = ?", arrayOf(existing.toString())); existing
+            }
+            manga.chapters.forEach { chapter ->
+                val cv = ContentValues().apply {
+                    put("manga_id",seriesId); put("title",chapter.title); put("chapter_number",chapter.number)
+                    put("source_url","https://mangadex.org/chapter/${chapter.id}"); put("chapter_id",chapter.id)
+                    put("language",chapter.language); put("group_name",chapter.groupName); put("volume",chapter.volume)
+                }
+                db.insertWithOnConflict("manga_chapters",null,cv,SQLiteDatabase.CONFLICT_IGNORE)
+            }
+            db.setTransactionSuccessful()
+            return seriesId
+        } finally { db.endTransaction() }
+    }
     fun getMangaChapters(mangaId: Long): List<MangaChapterRecord> {
         val rows = mutableListOf<MangaChapterRecord>()
-        readableDatabase.query("manga_chapters",arrayOf("id","manga_id","title","chapter_number","source_url","is_read","is_downloaded"),"manga_id = ?",arrayOf(mangaId.toString()),null,null,"chapter_number ASC").use { c ->
-            while (c.moveToNext()) rows += MangaChapterRecord(c.getLong(0),c.getLong(1),c.getString(2),c.getDouble(3),c.getString(4),c.getInt(5) != 0,c.getInt(6) != 0)
+        readableDatabase.query("manga_chapters",arrayOf("id","manga_id","title","chapter_number","source_url","is_read","is_downloaded","language","group_name","volume"),"manga_id = ?",arrayOf(mangaId.toString()),null,null,"chapter_number ASC, title ASC").use { c ->
+            while (c.moveToNext()) rows += MangaChapterRecord(c.getLong(0),c.getLong(1),c.getString(2),c.getDouble(3),c.getString(4),c.getInt(5) != 0,c.getInt(6) != 0,c.getString(7),c.getString(8),c.getString(9))
         }
         return rows
     }
@@ -60,33 +123,121 @@ class MangaDatabase(context: Context) : SQLiteOpenHelper(context.applicationCont
     fun updateMangaChapterRead(id: Long, read: Boolean) { val v = ContentValues().apply { put("is_read",if(read) 1 else 0) }; writableDatabase.update("manga_chapters",v,"id = ?",arrayOf(id.toString())) }
 }
 
+object MangaDexClient {
+    private const val API = "https://api.mangadex.org"
+    private fun getJson(path: String): JSONObject {
+        val connection = URL(API + path).openConnection() as HttpURLConnection
+        try {
+            connection.requestMethod = "GET"
+            connection.connectTimeout = 15000
+            connection.readTimeout = 20000
+            connection.setRequestProperty("Accept", "application/json")
+            connection.setRequestProperty("User-Agent", "SlimeReader/1.17.0 (Android)")
+            val code = connection.responseCode
+            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+            val body = stream.bufferedReader().use { it.readText() }
+            if (code !in 200..299) throw IllegalStateException("MangaDex returned HTTP $code")
+            return JSONObject(body)
+        } finally { connection.disconnect() }
+    }
+    suspend fun importFromUrl(rawUrl: String): MangaDexImport = withContext(Dispatchers.IO) {
+        val uri = Uri.parse(rawUrl.trim())
+        val host = uri.host?.lowercase()
+        require(host == "mangadex.org" || host == "www.mangadex.org") { "For now, paste a MangaDex series link." }
+        val id = uri.pathSegments.let { segments ->
+            val titleIndex = segments.indexOf("title")
+            if (titleIndex >= 0 && titleIndex + 1 < segments.size) segments[titleIndex + 1] else ""
+        }
+        require(id.matches(Regex("[0-9a-fA-F-]{36}"))) { "That doesn't look like a valid MangaDex series link." }
+        val mangaJson = getJson("/manga/$id?includes[]=author&includes[]=artist&includes[]=cover_art")
+        val data = mangaJson.getJSONObject("data")
+        val attrs = data.getJSONObject("attributes")
+        val titles = attrs.optJSONObject("title") ?: JSONObject()
+        val title = titles.optString("en").takeIf { it.isNotBlank() }
+            ?: titles.optString("ja-ro").takeIf { it.isNotBlank() }
+            ?: titles.keys().asSequence().map { titles.optString(it) }.firstOrNull { it.isNotBlank() }
+            ?: "Untitled manga"
+        val descriptionObject = attrs.optJSONObject("description") ?: JSONObject()
+        val description = descriptionObject.optString("en").ifBlank {
+            descriptionObject.keys().asSequence().map { descriptionObject.optString(it) }.firstOrNull().orEmpty()
+        }
+        val relationships = data.optJSONArray("relationships") ?: org.json.JSONArray()
+        var author = ""
+        var coverFile = ""
+        for (i in 0 until relationships.length()) {
+            val rel = relationships.optJSONObject(i) ?: continue
+            when (rel.optString("type")) {
+                "author", "artist" -> if (author.isBlank()) author = rel.optJSONObject("attributes")?.optString("name").orEmpty()
+                "cover_art" -> coverFile = rel.optJSONObject("attributes")?.optString("fileName").orEmpty()
+            }
+        }
+        val cover = if (coverFile.isNotBlank()) "https://uploads.mangadex.org/covers/$id/$coverFile.256.jpg" else ""
+        val tags = attrs.optJSONObject("tags")?.optJSONArray("data")
+        val tagNames = mutableListOf<String>()
+        val tagArray = attrs.optJSONArray("tags")
+        if (tagArray != null) for (i in 0 until tagArray.length()) {
+            val nameMap = tagArray.optJSONObject(i)?.optJSONObject("attributes")?.optJSONObject("name")
+            nameMap?.optString("en")?.takeIf { it.isNotBlank() }?.let { tagNames.add(it) }
+        }
+        val status = when (attrs.optString("status")) {
+            "completed" -> "Completed"
+            "hiatus" -> "On Hold"
+            "cancelled" -> "Dropped"
+            else -> "Reading"
+        }
+        val chapters = mutableListOf<MangaDexChapter>()
+        var offset = 0
+        while (offset < 10000) {
+            val feed = getJson("/manga/$id/feed?limit=500&offset=$offset&translatedLanguage[]=en&order[chapter]=asc&includes[]=scanlation_group")
+            val list = feed.optJSONArray("data") ?: break
+            for (i in 0 until list.length()) {
+                val item = list.optJSONObject(i) ?: continue
+                val a = item.optJSONObject("attributes") ?: continue
+                val chapterId = item.optString("id")
+                if (chapterId.isBlank()) continue
+                val numberText = a.optString("chapter")
+                val number = numberText.toDoubleOrNull() ?: 0.0
+                val chapterTitle = a.optString("title").takeIf { it.isNotBlank() } ?: if (numberText.isNotBlank()) "Chapter $numberText" else "Extra"
+                var group = ""
+                val rels = item.optJSONArray("relationships") ?: org.json.JSONArray()
+                for (j in 0 until rels.length()) {
+                    val rel = rels.optJSONObject(j) ?: continue
+                    if (rel.optString("type") == "scanlation_group") group = rel.optJSONObject("attributes")?.optString("name").orEmpty()
+                }
+                chapters.add(MangaDexChapter(chapterId,chapterTitle,number,a.optString("volume"),a.optString("translatedLanguage"),group))
+            }
+            if (list.length() < 500) break
+            offset += list.length()
+        }
+        MangaDexImport(id,title,author,description,status,cover,tagNames.distinct().joinToString(", "),chapters)
+    }
+}
+
 @Composable
 fun MangaLibraryScreen(database: MangaDatabase, onBack: () -> Unit) {
+    val scope = rememberCoroutineScope()
     var series by remember { mutableStateOf(database.getMangaSeries()) }
     var selected by remember { mutableStateOf<MangaSeriesRecord?>(null) }
     var showAddSeries by remember { mutableStateOf(false) }
     var showAddChapter by remember { mutableStateOf(false) }
     var chapters by remember(selected?.id) { mutableStateOf(selected?.let { database.getMangaChapters(it.id) } ?: emptyList()) }
-    var showDelete by remember { mutableStateOf(false) }
-
+    var importUrl by remember { mutableStateOf("") }
+    var importing by remember { mutableStateOf(false) }
+    var importError by remember { mutableStateOf<String?>(null) }
+    var importMessage by remember { mutableStateOf<String?>(null) }
     fun refreshSeries() { series = database.getMangaSeries() }
     fun refreshChapters() { chapters = selected?.let { database.getMangaChapters(it.id) } ?: emptyList() }
 
     Column(Modifier.fillMaxSize().padding(horizontal = 18.dp)) {
         Spacer(Modifier.height(8.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { if (selected != null) selected = null else onBack() }) {
-                Icon(Icons.Default.ArrowBack, "Back")
-            }
+            IconButton(onClick = { if (selected != null) selected = null else onBack() }) { Icon(Icons.Default.ArrowBack, "Back") }
             Column(Modifier.weight(1f)) {
                 Text("SLIME READER", color = MaterialTheme.colorScheme.primary, fontSize = 11.sp, letterSpacing = 2.sp)
                 Text(if (selected == null) "Manga library" else selected!!.title, fontSize = 25.sp, fontWeight = FontWeight.Bold, maxLines = 1)
             }
-            if (selected == null) {
-                IconButton(onClick = { showAddSeries = true }) { Icon(Icons.Default.Add, "Add manga") }
-            } else {
-                IconButton(onClick = { showAddChapter = true }) { Icon(Icons.Default.Add, "Add chapter") }
-            }
+            if (selected == null) IconButton(onClick = { showAddSeries = true }) { Icon(Icons.Default.Add, "Add manga") }
+            else IconButton(onClick = { showAddChapter = true }) { Icon(Icons.Default.Add, "Add chapter") }
         }
         if (selected == null) {
             Text("${series.size} series on your bookshelf", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
@@ -96,7 +247,7 @@ fun MangaLibraryScreen(database: MangaDatabase, onBack: () -> Unit) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Icon(Icons.Default.MenuBook, null, modifier = Modifier.size(52.dp), tint = MaterialTheme.colorScheme.primary)
                         Text("Your manga bookshelf is empty.", fontWeight = FontWeight.SemiBold)
-                        Text("Add a series to create its chapter list.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Paste a MangaDex link to add a series and its chapters.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Button(onClick = { showAddSeries = true }) { Icon(Icons.Default.Add, null); Spacer(Modifier.width(6.dp)); Text("Add manga") }
                     }
                 }
@@ -123,92 +274,95 @@ fun MangaLibraryScreen(database: MangaDatabase, onBack: () -> Unit) {
         } else {
             val manga = selected!!
             Text("${chapters.size} chapters • ${manga.sourceName}", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-            if (manga.description.isNotBlank()) {
-                Spacer(Modifier.height(8.dp))
-                Text(manga.description, style = MaterialTheme.typography.bodySmall, maxLines = 4)
-            }
+            if (manga.description.isNotBlank()) { Spacer(Modifier.height(8.dp)); Text(manga.description, style = MaterialTheme.typography.bodySmall, maxLines = 4) }
+            if (manga.genres.isNotBlank()) Text(manga.genres, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             var statusMenu by remember(manga.id) { mutableStateOf(false) }
             Box {
                 TextButton(onClick = { statusMenu = true }) { Text("Status: ${manga.status}") }
                 DropdownMenu(expanded = statusMenu, onDismissRequest = { statusMenu = false }) {
                     listOf("Reading", "Plan to Read", "Completed", "On Hold", "Dropped").forEach { status ->
-                        DropdownMenuItem(text = { Text(status) }, onClick = {
-                            database.updateMangaStatus(manga.id, status)
-                            selected = manga.copy(status = status)
-                            refreshSeries()
-                            statusMenu = false
-                        })
+                        DropdownMenuItem(text = { Text(status) }, onClick = { database.updateMangaStatus(manga.id,status); selected = manga.copy(status=status); refreshSeries(); statusMenu = false })
                     }
                 }
             }
             HorizontalDivider()
-            if (chapters.isEmpty()) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("No chapters added yet.", fontWeight = FontWeight.SemiBold)
-                        Text("Chapter entries can be stored here while source integration is developed.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        OutlinedButton(onClick = { showAddChapter = true }) { Icon(Icons.Default.Add, null); Text("Add chapter") }
-                    }
-                }
-            } else {
-                LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
-                    items(chapters, key = { it.id }) { chapter ->
-                        ListItem(
-                            headlineContent = { Text(chapter.title, fontWeight = FontWeight.Medium) },
-                            supportingContent = { Text(if (chapter.isDownloaded) "Downloaded" else manga.sourceName, color = MaterialTheme.colorScheme.onSurfaceVariant) },
-                            leadingContent = { Checkbox(checked = chapter.isRead, onCheckedChange = { checked -> database.updateMangaChapterRead(chapter.id, checked); refreshChapters() }) },
-                            trailingContent = { if (chapter.isDownloaded) Icon(Icons.Default.MenuBook, "Downloaded") },
-                            modifier = Modifier.clickable { database.updateMangaChapterRead(chapter.id, !chapter.isRead); refreshChapters() }
-                        )
-                        HorizontalDivider()
-                    }
+            if (chapters.isEmpty()) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("No chapters found for the selected language.") }
+            else LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
+                items(chapters, key = { it.id }) { chapter ->
+                    ListItem(
+                        headlineContent = { Text(if (chapter.chapterNumber > 0) "Chapter ${chapter.chapterNumber}: ${chapter.title}" else chapter.title, fontWeight = FontWeight.Medium) },
+                        supportingContent = { Text(listOf(chapter.volume.takeIf { it.isNotBlank() }?.let { "Vol. $it" },chapter.language.uppercase(),chapter.groupName).filterNotNull().filter { it.isNotBlank() }.joinToString(" • ").ifBlank { manga.sourceName }, color = MaterialTheme.colorScheme.onSurfaceVariant) },
+                        leadingContent = { Checkbox(checked = chapter.isRead, onCheckedChange = { checked -> database.updateMangaChapterRead(chapter.id,checked); refreshChapters() }) },
+                        modifier = Modifier.clickable { database.updateMangaChapterRead(chapter.id,!chapter.isRead); refreshChapters() }
+                    )
+                    HorizontalDivider()
                 }
             }
         }
     }
 
     if (showAddSeries) {
-        var title by remember { mutableStateOf("") }
-        var author by remember { mutableStateOf("") }
-        var description by remember { mutableStateOf("") }
-        var source by remember { mutableStateOf("Local") }
+        var manualTitle by remember { mutableStateOf("") }
+        var manualAuthor by remember { mutableStateOf("") }
+        var manualDescription by remember { mutableStateOf("") }
+        var manualSource by remember { mutableStateOf("Local") }
         AlertDialog(
-            onDismissRequest = { showAddSeries = false },
-            title = { Text("Add manga to bookshelf") },
+            onDismissRequest = { if (!importing) showAddSeries = false },
+            title = { Text("Add manga") },
             text = {
-                Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(title, { title = it }, label = { Text("Manga title") }, singleLine = true)
-                    OutlinedTextField(author, { author = it }, label = { Text("Author (optional)") }, singleLine = true)
-                    OutlinedTextField(description, { description = it }, label = { Text("Description (optional)") }, minLines = 2)
-                    OutlinedTextField(source, { source = it }, label = { Text("Source name") }, singleLine = true)
+                Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Paste a MangaDex series link. Slime Reader will fetch its metadata and English chapter list.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    OutlinedTextField(importUrl,{ importUrl=it },label={ Text("MangaDex URL") },singleLine=true,modifier=Modifier.fillMaxWidth(),placeholder={ Text("https://mangadex.org/title/...") })
+                    if (importing) Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) { CircularProgressIndicator(Modifier.size(20.dp),strokeWidth=2.dp); Text("Fetching manga details and chapters…") }
+                    importError?.let { Text(it,color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall) }
+                    importMessage?.let { Text(it,color=MaterialTheme.colorScheme.primary,style=MaterialTheme.typography.bodySmall) }
+                    HorizontalDivider()
+                    Text("Or add a local/manual entry",fontWeight=FontWeight.SemiBold)
+                    OutlinedTextField(manualTitle,{manualTitle=it},label={Text("Manga title")},singleLine=true,modifier=Modifier.fillMaxWidth())
+                    OutlinedTextField(manualAuthor,{manualAuthor=it},label={Text("Author (optional)")},singleLine=true,modifier=Modifier.fillMaxWidth())
+                    OutlinedTextField(manualDescription,{manualDescription=it},label={Text("Description (optional)")},modifier=Modifier.fillMaxWidth(),minLines=2)
+                    OutlinedTextField(manualSource,{manualSource=it},label={Text("Source name")},singleLine=true,modifier=Modifier.fillMaxWidth())
                 }
             },
-            confirmButton = { TextButton(enabled = title.isNotBlank(), onClick = { database.addMangaSeries(title, author, description, source.ifBlank { "Local" }); refreshSeries(); showAddSeries = false }) { Text("Add") } },
-            dismissButton = { TextButton(onClick = { showAddSeries = false }) { Text("Cancel") } }
+            confirmButton = {
+                TextButton(enabled=importUrl.isNotBlank() && !importing,onClick={
+                    importing=true; importError=null; importMessage=null
+                    scope.launch {
+                        try {
+                            val result=MangaDexClient.importFromUrl(importUrl)
+                            val id=database.importMangaDex(result)
+                            refreshSeries()
+                            selected=database.getMangaSeries().firstOrNull { it.id==id }
+                            chapters=database.getMangaChapters(id)
+                            importMessage="Added ${result.title} with ${result.chapters.size} English chapters."
+                            showAddSeries=false
+                        } catch (e: Exception) {
+                            importError=e.message ?: "Couldn't import this MangaDex series."
+                        } finally { importing=false }
+                    }
+                }) { Text("Import from link") }
+            },
+            dismissButton = {
+                Row {
+                    TextButton(onClick={if(!importing) showAddSeries=false},enabled=!importing){Text("Cancel")}
+                    TextButton(enabled=manualTitle.isNotBlank() && !importing,onClick={database.addMangaSeries(manualTitle,manualAuthor,manualDescription,manualSource);refreshSeries();showAddSeries=false}){Text("Add manually")}
+                }
+            }
         )
     }
-
     if (showAddChapter && selected != null) {
         var title by remember { mutableStateOf("") }
         var number by remember { mutableStateOf("") }
         var sourceUrl by remember { mutableStateOf("") }
         AlertDialog(
-            onDismissRequest = { showAddChapter = false },
-            title = { Text("Add chapter") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(title, { title = it }, label = { Text("Chapter title") }, singleLine = true)
-                    OutlinedTextField(number, { number = it }, label = { Text("Chapter number") }, singleLine = true)
-                    OutlinedTextField(sourceUrl, { sourceUrl = it }, label = { Text("Source URL (optional)") }, singleLine = true)
-                }
-            },
-            confirmButton = { TextButton(enabled = title.isNotBlank() && number.toDoubleOrNull() != null, onClick = {
-                database.addMangaChapter(selected!!.id, title, number.toDouble(), sourceUrl)
-                refreshChapters()
-                showAddChapter = false
-            }) { Text("Add chapter") } },
-            dismissButton = { TextButton(onClick = { showAddChapter = false }) { Text("Cancel") } }
+            onDismissRequest={showAddChapter=false},title={Text("Add chapter")},
+            text={Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
+                OutlinedTextField(title,{title=it},label={Text("Chapter title")},singleLine=true)
+                OutlinedTextField(number,{number=it},label={Text("Chapter number")},singleLine=true)
+                OutlinedTextField(sourceUrl,{sourceUrl=it},label={Text("Source URL (optional)")},singleLine=true)
+            }},
+            confirmButton={TextButton(enabled=title.isNotBlank() && number.toDoubleOrNull()!=null,onClick={database.addMangaChapter(selected!!.id,title,number.toDouble(),sourceUrl);refreshChapters();showAddChapter=false}){Text("Add chapter")}},
+            dismissButton={TextButton(onClick={showAddChapter=false}){Text("Cancel")}}
         )
     }
 }
-
