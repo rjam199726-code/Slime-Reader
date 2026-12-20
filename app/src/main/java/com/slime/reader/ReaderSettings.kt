@@ -9,6 +9,10 @@ class ReaderSettings(context: Context) {
         get() = preferences.getBoolean("dark_theme", false)
         set(value) { preferences.edit().putBoolean("dark_theme", value).apply() }
 
+    var themeColor: String
+        get() = preferences.getString("theme_color", "rose") ?: "rose"
+        set(value) { preferences.edit().putString("theme_color", value).apply() }
+
     var gridLayout: Boolean
         get() = preferences.getBoolean("grid_layout", true)
         set(value) { preferences.edit().putBoolean("grid_layout", value).apply() }
