@@ -146,11 +146,14 @@ object MangaDexClient {
         } finally { connection.disconnect() }
     }
     suspend fun fetchChapterPages(chapterId: String, title: String): MangaDexPageSet = withContext(Dispatchers.IO) {
-        val response = getJson("/at-home/server/$chapterId")
+        val response = getJson("/at-home/server/$chapterId?forcePort443=true")
         val chapter = response.getJSONObject("chapter")
         val hash = chapter.getString("hash")
-        val files = chapter.optJSONArray("dataSaver") ?: chapter.optJSONArray("data") ?: org.json.JSONArray()
-        val quality = if (chapter.has("dataSaver")) "data-saver" else "data"
+        val saverFiles = chapter.optJSONArray("dataSaver")
+        val originalFiles = chapter.optJSONArray("data")
+        val useSaver = saverFiles != null && saverFiles.length() > 0
+        val files = if (useSaver) saverFiles!! else originalFiles ?: org.json.JSONArray()
+        val quality = if (useSaver) "data-saver" else "data"
         val base = response.getString("baseUrl").trimEnd('/')
         val urls = (0 until files.length()).map { index -> "$base/$quality/$hash/" + files.getString(index) }
         require(urls.isNotEmpty()) { "MangaDex did not return any pages for this chapter." }
