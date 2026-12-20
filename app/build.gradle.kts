@@ -10,8 +10,8 @@ android {
         applicationId = "com.slime.reader"
         minSdk = 26
         targetSdk = 35
-        versionCode = 27
-        versionName = "1.17.0-alpha"
+        versionCode = 28
+        versionName = "1.18.0-alpha"
     }
     signingConfigs {
         create("distribution") {
