@@ -53,6 +53,7 @@ data class MangaDexChapter(
     val id: String, val title: String, val number: Double, val volume: String,
     val language: String, val groupName: String
 )
+data class MangaDexPageSet(val urls: List<String>, val chapterName: String)
 
 class MangaDatabase(context: Context) : SQLiteOpenHelper(context.applicationContext, "slime_manga.db", null, 2) {
     override fun onCreate(db: SQLiteDatabase) {
@@ -143,6 +144,18 @@ object MangaDexClient {
             return JSONObject(body)
         } finally { connection.disconnect() }
     }
+    suspend fun fetchChapterPages(chapterId: String, title: String): MangaDexPageSet = withContext(Dispatchers.IO) {
+        val response = getJson("/at-home/server/$chapterId")
+        val chapter = response.getJSONObject("chapter")
+        val hash = chapter.getString("hash")
+        val files = chapter.optJSONArray("dataSaver") ?: chapter.optJSONArray("data") ?: org.json.JSONArray()
+        val quality = if (chapter.has("dataSaver")) "data-saver" else "data"
+        val base = response.getString("baseUrl").trimEnd('/')
+        val urls = (0 until files.length()).map { index -> "$base/$quality/$hash/" + files.getString(index) }
+        require(urls.isNotEmpty()) { "MangaDex did not return any pages for this chapter." }
+        MangaDexPageSet(urls, title)
+    }
+
     suspend fun importFromUrl(rawUrl: String): MangaDexImport = withContext(Dispatchers.IO) {
         val uri = Uri.parse(rawUrl.trim())
         val host = uri.host?.lowercase()
@@ -228,6 +241,7 @@ fun MangaLibraryScreen(database: MangaDatabase, onBack: () -> Unit) {
     var importing by remember { mutableStateOf(false) }
     var importError by remember { mutableStateOf<String?>(null) }
     var importMessage by remember { mutableStateOf<String?>(null) }
+    var readingChapter by remember { mutableStateOf<MangaChapterRecord?>(null) }
     fun refreshSeries() { series = database.getMangaSeries() }
     fun refreshChapters() { chapters = selected?.let { database.getMangaChapters(it.id) } ?: emptyList() }
 
@@ -295,12 +309,16 @@ fun MangaLibraryScreen(database: MangaDatabase, onBack: () -> Unit) {
                         headlineContent = { Text(if (chapter.chapterNumber > 0) "Chapter ${chapter.chapterNumber}: ${chapter.title}" else chapter.title, fontWeight = FontWeight.Medium) },
                         supportingContent = { Text(listOf(chapter.volume.takeIf { it.isNotBlank() }?.let { "Vol. $it" },chapter.language.uppercase(),chapter.groupName).filterNotNull().filter { it.isNotBlank() }.joinToString(" • ").ifBlank { manga.sourceName }, color = MaterialTheme.colorScheme.onSurfaceVariant) },
                         leadingContent = { Checkbox(checked = chapter.isRead, onCheckedChange = { checked -> database.updateMangaChapterRead(chapter.id,checked); refreshChapters() }) },
-                        modifier = Modifier.clickable { database.updateMangaChapterRead(chapter.id,!chapter.isRead); refreshChapters() }
+                        modifier = Modifier.clickable { readingChapter = chapter }
                     )
                     HorizontalDivider()
                 }
             }
         }
+    }
+
+    if (readingChapter != null) {
+        MangaDexChapterReaderScreen(chapter = readingChapter!!, onBack = { readingChapter = null }, onRead = { database.updateMangaChapterRead(readingChapter!!.id, true); refreshChapters() })
     }
 
     if (showAddSeries) {
@@ -386,5 +404,109 @@ private fun MangaCover(url: String, modifier: Modifier = Modifier) {
     Surface(modifier, shape = RoundedCornerShape(9.dp), color = MaterialTheme.colorScheme.primaryContainer) {
         if (bitmap != null) Image(bitmap!!.asImageBitmap(), contentDescription = "Manga cover", modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         else Box(contentAlignment = Alignment.Center) { Icon(Icons.Default.MenuBook, null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(30.dp)) }
+    }
+}
+
+
+@Composable
+private fun MangaDexChapterReaderScreen(
+    chapter: MangaChapterRecord,
+    onBack: () -> Unit,
+    onRead: () -> Unit
+) {
+    var pages by remember(chapter.id) { mutableStateOf<List<String>>(emptyList()) }
+    var loading by remember(chapter.id) { mutableStateOf(true) }
+    var error by remember(chapter.id) { mutableStateOf<String?>(null) }
+    var pageCount by remember(chapter.id) { mutableIntStateOf(0) }
+    LaunchedEffect(chapter.id) {
+        loading = true
+        error = null
+        try {
+            val result = MangaDexClient.fetchChapterPages(chapter.sourceUrl.substringAfterLast('/'), chapter.title)
+            pages = result.urls
+            pageCount = result.urls.size
+            onRead()
+        } catch (e: Exception) {
+            error = e.message ?: "Unable to load this chapter."
+        } finally {
+            loading = false
+        }
+    }
+    Column(Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Back to chapters") }
+            Column(Modifier.weight(1f)) {
+                Text("MANGADEX", color = MaterialTheme.colorScheme.primary, fontSize = 10.sp, letterSpacing = 2.sp)
+                Text(chapter.title, fontWeight = FontWeight.SemiBold, maxLines = 1)
+            }
+            if (pageCount > 0) Text("$pageCount pages", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        HorizontalDivider()
+        when {
+            loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    CircularProgressIndicator()
+                    Text("Loading chapter pages…", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            error != null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(error!!, color = MaterialTheme.colorScheme.error)
+                    Button(onClick = onBack) { Text("Back to chapters") }
+                }
+            }
+            else -> LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+                contentPadding = PaddingValues(bottom = 24.dp)
+            ) {
+                items(pages.size) { index ->
+                    MangaDexPageImage(url = pages[index], pageNumber = index + 1)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MangaDexPageImage(url: String, pageNumber: Int) {
+    var bitmap by remember(url) { mutableStateOf<android.graphics.Bitmap?>(null) }
+    var failed by remember(url) { mutableStateOf(false) }
+    LaunchedEffect(url) {
+        withContext(Dispatchers.IO) {
+            try {
+                val connection = URL(url).openConnection() as HttpURLConnection
+                connection.connectTimeout = 15000
+                connection.readTimeout = 30000
+                connection.setRequestProperty("User-Agent", "SlimeReader/1.18.0 (Android)")
+                connection.setRequestProperty("Referer", "https://mangadex.org/")
+                connection.setRequestProperty("Accept", "image/avif,image/webp,image/apng,image/*,*/*;q=0.8")
+                val loaded = connection.inputStream.use { BitmapFactory.decodeStream(it) }
+                connection.disconnect()
+                bitmap = loaded
+                if (loaded == null) failed = true
+            } catch (_: Exception) {
+                failed = true
+            }
+        }
+    }
+    Box(
+        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant),
+        contentAlignment = Alignment.Center
+    ) {
+        when {
+            bitmap != null -> Image(
+                bitmap!!.asImageBitmap(),
+                contentDescription = "Page $pageNumber",
+                modifier = Modifier.fillMaxWidth(),
+                contentScale = ContentScale.FillWidth
+            )
+            failed -> Text("Couldn't load page $pageNumber", modifier = Modifier.padding(24.dp), color = MaterialTheme.colorScheme.error)
+            else -> Column(Modifier.padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+                Spacer(Modifier.height(8.dp))
+                Text("Loading page $pageNumber", style = MaterialTheme.typography.labelSmall)
+            }
+        }
     }
 }
