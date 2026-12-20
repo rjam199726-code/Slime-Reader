@@ -143,7 +143,7 @@ object MangaDexClient {
             connection.connectTimeout = 15000
             connection.readTimeout = 20000
             connection.setRequestProperty("Accept", "application/json")
-            connection.setRequestProperty("User-Agent", "SlimeReader/1.17.0 (Android)")
+            connection.setRequestProperty("User-Agent", "SlimeReader/1.18.0 (Android)")
             val code = connection.responseCode
             val stream = if (code in 200..299) connection.inputStream else connection.errorStream
             val body = stream.bufferedReader().use { it.readText() }
@@ -188,7 +188,7 @@ object MangaDexClient {
         MangaDexPageSet(urls, title)
     }
 
-    suspend fun importFromUrl(rawUrl: String): MangaDexImport = withContext(Dispatchers.IO) {
+    suspend fun importFromUrl(rawUrl: String, languageCode: String = "en"): MangaDexImport = withContext(Dispatchers.IO) {
         val uri = Uri.parse(rawUrl.trim())
         val host = uri.host?.lowercase()
         require(host == "mangadex.org" || host == "www.mangadex.org") { "For now, paste a MangaDex series link." }
@@ -237,7 +237,7 @@ object MangaDexClient {
         val chapters = mutableListOf<MangaDexChapter>()
         var offset = 0
         while (offset < 10000) {
-            val feed = getJson("/manga/$id/feed?limit=500&offset=$offset&translatedLanguage[]=en&order[chapter]=asc&includes[]=scanlation_group")
+            val feed = getJson("/manga/$id/feed?limit=500&offset=$offset&translatedLanguage[]=$languageCode&order[chapter]=asc&includes[]=scanlation_group")
             val list = feed.optJSONArray("data") ?: break
             for (i in 0 until list.length()) {
                 val item = list.optJSONObject(i) ?: continue
@@ -271,6 +271,7 @@ fun MangaLibraryScreen(database: MangaDatabase, onBack: () -> Unit) {
     var showAddChapter by remember { mutableStateOf(false) }
     var chapters by remember(selected?.id) { mutableStateOf(selected?.let { database.getMangaChapters(it.id) } ?: emptyList()) }
     var importUrl by remember { mutableStateOf("") }
+    var importLanguage by remember { mutableStateOf("en") }
     var importing by remember { mutableStateOf(false) }
     var importError by remember { mutableStateOf<String?>(null) }
     var importMessage by remember { mutableStateOf<String?>(null) }
@@ -387,7 +388,14 @@ fun MangaLibraryScreen(database: MangaDatabase, onBack: () -> Unit) {
             title = { Text("Add manga") },
             text = {
                 Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Paste a MangaDex series link. Slime Reader will fetch its metadata and English chapter list.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Paste a MangaDex series link and choose the chapter translation language to import.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    var languageMenu by remember { mutableStateOf(false) }
+                    Box {
+                        OutlinedButton(onClick = { languageMenu = true }, modifier = Modifier.fillMaxWidth()) { Text("Chapter language: " + (mapOf("en" to "English", "ja" to "Japanese", "ko" to "Korean", "zh" to "Chinese (Simplified)", "zh-hk" to "Chinese (Traditional)", "es" to "Spanish", "fr" to "French", "de" to "German", "pt-br" to "Portuguese (Brazil)", "it" to "Italian", "ru" to "Russian", "ar" to "Arabic", "hi" to "Hindi")[importLanguage] ?: importLanguage)) }
+                        DropdownMenu(expanded = languageMenu, onDismissRequest = { languageMenu = false }) {
+                            listOf("en" to "English", "ja" to "Japanese", "ko" to "Korean", "zh" to "Chinese (Simplified)", "zh-hk" to "Chinese (Traditional)", "es" to "Spanish", "fr" to "French", "de" to "German", "pt-br" to "Portuguese (Brazil)", "it" to "Italian", "ru" to "Russian", "ar" to "Arabic", "hi" to "Hindi").forEach { (code, name) -> DropdownMenuItem(text = { Text(name) }, onClick = { importLanguage = code; languageMenu = false }) }
+                        }
+                    }
                     OutlinedTextField(importUrl,{ importUrl=it },label={ Text("MangaDex URL") },singleLine=true,modifier=Modifier.fillMaxWidth(),placeholder={ Text("https://mangadex.org/title/...") })
                     if (importing) Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) { CircularProgressIndicator(Modifier.size(20.dp),strokeWidth=2.dp); Text("Fetching manga details and chapters…") }
                     importError?.let { Text(it,color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall) }
@@ -405,12 +413,12 @@ fun MangaLibraryScreen(database: MangaDatabase, onBack: () -> Unit) {
                     importing=true; importError=null; importMessage=null
                     scope.launch {
                         try {
-                            val result=MangaDexClient.importFromUrl(importUrl)
+                            val result=MangaDexClient.importFromUrl(importUrl, importLanguage)
                             val id=database.importMangaDex(result)
                             refreshSeries()
                             selected=database.getMangaSeries().firstOrNull { it.id==id }
                             chapters=database.getMangaChapters(id)
-                            importMessage="Added ${result.title} with ${result.chapters.size} English chapters."
+                            importMessage="Added ${result.title} with ${result.chapters.size} ${mapOf("en" to "English", "ja" to "Japanese", "ko" to "Korean", "zh" to "Simplified Chinese", "zh-hk" to "Traditional Chinese", "es" to "Spanish", "fr" to "French", "de" to "German", "pt-br" to "Brazilian Portuguese", "it" to "Italian", "ru" to "Russian", "ar" to "Arabic", "hi" to "Hindi")[importLanguage] ?: importLanguage} chapters."
                             showAddSeries=false
                         } catch (e: Exception) {
                             importError=e.message ?: "Couldn't import this MangaDex series."
