@@ -26,6 +26,9 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.consume
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -326,6 +329,14 @@ fun SlimeReaderApp() {
                         "Manual" -> filtered.sortedBy { it.manualOrder }
                         else -> filtered.sortedByDescending { it.id }
                     }
+                    fun moveBook(from: Int, to: Int) {
+                        if (from !in shown.indices || to !in shown.indices || from == to) return
+                        val ids = shown.map { it.id }.toMutableList()
+                        val moving = ids.removeAt(from)
+                        ids.add(to, moving)
+                        database.saveManualOrder(ids)
+                        books = database.getBooks().map { row -> Book(row.id, row.name, Uri.parse(row.uri), row.format, row.coverUri, row.author, row.series, row.genre, row.publisher, row.readingStatus, row.progressPercent, row.lastReadAt, row.manualOrder) }
+                    }
                     if (selectionMode) {
                         Surface(
                             modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
@@ -397,6 +408,7 @@ fun SlimeReaderApp() {
                         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
                             items(shown, key = { it.id }) { book ->
                                 val indexOfBook = shown.indexOfFirst { it.id == book.id }
+                                var dragDistance by remember(book.id) { mutableFloatStateOf(0f) }
                                 ListItem(
                                     headlineContent = { Text(book.name, maxLines = 2) },
                                     supportingContent = { Column { Text(listOf(book.author, book.series, book.format, book.readingStatus).filter { it.isNotBlank() }.joinToString(" • ")); if (book.progressPercent > 0) { LinearProgressIndicator(progress = { book.progressPercent / 100f }, modifier = Modifier.fillMaxWidth().padding(top = 5.dp)); Text("${book.progressPercent}% read", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) } } },
@@ -415,7 +427,23 @@ fun SlimeReaderApp() {
                                             IconButton(onClick = { editingBook = book }) { Icon(Icons.Default.Edit, "Edit book details") }
                                         }
                                     },
-                                    modifier = Modifier.clickable { if (selectionMode) selectedBookIds = if (book.id in selectedBookIds) selectedBookIds - book.id else selectedBookIds + book.id else selected = book }
+                                    modifier = Modifier
+                                        .pointerInput(book.id, sortBy, shown) {
+                                            if (sortBy == "Manual" && shown.size == books.size) {
+                                                detectDragGesturesAfterLongPress(
+                                                    onDragStart = { dragDistance = 0f },
+                                                    onDragEnd = { dragDistance = 0f },
+                                                    onDragCancel = { dragDistance = 0f }
+                                                ) { change, amount ->
+                                                    change.consume()
+                                                    dragDistance += amount.y
+                                                    val step = 76f
+                                                    if (dragDistance > step && indexOfBook < shown.lastIndex) { moveBook(indexOfBook, indexOfBook + 1); dragDistance = 0f }
+                                                    else if (dragDistance < -step && indexOfBook > 0) { moveBook(indexOfBook, indexOfBook - 1); dragDistance = 0f }
+                                                }
+                                            }
+                                        }
+                                        .clickable { if (selectionMode) selectedBookIds = if (book.id in selectedBookIds) selectedBookIds - book.id else selectedBookIds + book.id else selected = book }
                                 )
                             }
                         }
