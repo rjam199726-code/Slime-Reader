@@ -34,6 +34,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.io.File
 
 data class MangaSeriesRecord(
     val id: Long, val title: String, val author: String, val description: String,
@@ -43,11 +44,11 @@ data class MangaSeriesRecord(
 data class MangaChapterRecord(
     val id: Long, val mangaId: Long, val title: String, val chapterNumber: Double,
     val sourceUrl: String, val isRead: Boolean, val isDownloaded: Boolean,
-    val language: String = "", val groupName: String = "", val volume: String = ""
+    val language: String = "", val groupName: String = "", val volume: String = "", val localPath: String = ""
 )
 data class MangaDexImport(
     val mangaId: String, val title: String, val author: String, val description: String,
-    val status: String, val coverUrl: String, val genres: String,
+    val publicationStatus: String, val coverUrl: String, val genres: String,
     val chapters: List<MangaDexChapter>
 )
 data class MangaDexChapter(
@@ -56,7 +57,7 @@ data class MangaDexChapter(
 )
 data class MangaDexPageSet(val urls: List<String>, val chapterName: String)
 
-class MangaDatabase(context: Context) : SQLiteOpenHelper(context.applicationContext, "slime_manga.db", null, 2) {
+class MangaDatabase(context: Context) : SQLiteOpenHelper(context.applicationContext, "slime_manga.db", null, 3) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE manga_series (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, author TEXT NOT NULL DEFAULT '', description TEXT NOT NULL DEFAULT '', source_name TEXT NOT NULL DEFAULT 'Local', status TEXT NOT NULL DEFAULT 'Plan to Read', source_url TEXT NOT NULL DEFAULT '', source_id TEXT NOT NULL DEFAULT '', cover_url TEXT NOT NULL DEFAULT '', genres TEXT NOT NULL DEFAULT '')")
         db.execSQL("CREATE TABLE manga_chapters (id INTEGER PRIMARY KEY AUTOINCREMENT, manga_id INTEGER NOT NULL, title TEXT NOT NULL, chapter_number REAL NOT NULL DEFAULT 0, source_url TEXT NOT NULL DEFAULT '', is_read INTEGER NOT NULL DEFAULT 0, is_downloaded INTEGER NOT NULL DEFAULT 0, chapter_id TEXT NOT NULL DEFAULT '', language TEXT NOT NULL DEFAULT '', group_name TEXT NOT NULL DEFAULT '', volume TEXT NOT NULL DEFAULT '', FOREIGN KEY(manga_id) REFERENCES manga_series(id) ON DELETE CASCADE)")
@@ -73,6 +74,10 @@ class MangaDatabase(context: Context) : SQLiteOpenHelper(context.applicationCont
             db.execSQL("ALTER TABLE manga_chapters ADD COLUMN group_name TEXT NOT NULL DEFAULT ''")
             db.execSQL("ALTER TABLE manga_chapters ADD COLUMN volume TEXT NOT NULL DEFAULT ''")
             db.execSQL("CREATE UNIQUE INDEX manga_chapter_source_id ON manga_chapters(chapter_id) WHERE chapter_id != ''")
+        }
+        if (oldVersion < 3) {
+            db.execSQL("ALTER TABLE manga_series ADD COLUMN publication_status TEXT NOT NULL DEFAULT ''")
+            db.execSQL("ALTER TABLE manga_chapters ADD COLUMN local_path TEXT NOT NULL DEFAULT ''")
         }
     }
 
@@ -95,7 +100,7 @@ class MangaDatabase(context: Context) : SQLiteOpenHelper(context.applicationCont
             val values = ContentValues().apply {
                 put("title",manga.title); put("author",manga.author); put("description",manga.description)
                 put("source_name","MangaDex"); put("source_url","https://mangadex.org/title/${manga.mangaId}")
-                put("source_id",manga.mangaId); put("cover_url",manga.coverUrl); put("genres",manga.genres)
+                put("source_id",manga.mangaId); put("cover_url",manga.coverUrl); put("genres",manga.genres); put("publication_status",manga.publicationStatus)
                 if (existing == null) put("status","Plan to Read")
             }
             val seriesId = if (existing == null) db.insertOrThrow("manga_series",null,values) else {
@@ -115,8 +120,8 @@ class MangaDatabase(context: Context) : SQLiteOpenHelper(context.applicationCont
     }
     fun getMangaChapters(mangaId: Long): List<MangaChapterRecord> {
         val rows = mutableListOf<MangaChapterRecord>()
-        readableDatabase.query("manga_chapters",arrayOf("id","manga_id","title","chapter_number","source_url","is_read","is_downloaded","language","group_name","volume"),"manga_id = ?",arrayOf(mangaId.toString()),null,null,"chapter_number ASC, title ASC").use { c ->
-            while (c.moveToNext()) rows += MangaChapterRecord(c.getLong(0),c.getLong(1),c.getString(2),c.getDouble(3),c.getString(4),c.getInt(5) != 0,c.getInt(6) != 0,c.getString(7),c.getString(8),c.getString(9))
+        readableDatabase.query("manga_chapters",arrayOf("id","manga_id","title","chapter_number","source_url","is_read","is_downloaded","language","group_name","volume","local_path"),"manga_id = ?",arrayOf(mangaId.toString()),null,null,"chapter_number ASC, title ASC").use { c ->
+            while (c.moveToNext()) rows += MangaChapterRecord(c.getLong(0),c.getLong(1),c.getString(2),c.getDouble(3),c.getString(4),c.getInt(5) != 0,c.getInt(6) != 0,c.getString(7),c.getString(8),c.getString(9),c.getString(10))
         }
         return rows
     }
@@ -124,6 +129,7 @@ class MangaDatabase(context: Context) : SQLiteOpenHelper(context.applicationCont
         val values = ContentValues().apply { put("manga_id",mangaId); put("title",title.trim()); put("chapter_number",number); put("source_url",url.trim()) }
         return writableDatabase.insert("manga_chapters",null,values)
     }
+    fun setChapterDownload(id: Long, path: String) { val v = ContentValues().apply { put("is_downloaded", 1); put("local_path", path) }; writableDatabase.update("manga_chapters",v,"id = ?",arrayOf(id.toString())) }
     fun updateMangaStatus(id: Long, status: String) { val v = ContentValues().apply { put("status",status) }; writableDatabase.update("manga_series",v,"id = ?",arrayOf(id.toString())) }
     fun updateMangaChapterRead(id: Long, read: Boolean) { val v = ContentValues().apply { put("is_read",if(read) 1 else 0) }; writableDatabase.update("manga_chapters",v,"id = ?",arrayOf(id.toString())) }
 }
@@ -145,6 +151,28 @@ object MangaDexClient {
             return JSONObject(body)
         } finally { connection.disconnect() }
     }
+    suspend fun downloadChapter(chapterId: String, directory: File): File = withContext(Dispatchers.IO) {
+        val pageSet = fetchChapterPages(chapterId, "Offline chapter")
+        if (directory.exists()) directory.deleteRecursively()
+        require(directory.mkdirs() || directory.isDirectory) { "Could not create the chapter download folder." }
+        pageSet.urls.forEachIndexed { index, pageUrl ->
+            val connection = URL(pageUrl).openConnection() as HttpURLConnection
+            try {
+                connection.connectTimeout = 15000
+                connection.readTimeout = 45000
+                connection.setRequestProperty("User-Agent", "SlimeReader/1.18.0 (Android)")
+                connection.setRequestProperty("Referer", "https://mangadex.org/")
+                connection.setRequestProperty("Accept", "image/avif,image/webp,image/apng,image/*,*/*;q=0.8")
+                val code = connection.responseCode
+                require(code in 200..299) { "Page ${index + 1} download failed (HTTP $code)." }
+                val extension = URL(pageUrl).path.substringAfterLast(".", "jpg").take(5).ifBlank { "jpg" }
+                File(directory, "%04d.%s".format(index + 1, extension)).outputStream().use { output -> connection.inputStream.use { input -> input.copyTo(output) } }
+            } finally { connection.disconnect() }
+        }
+        require(directory.listFiles()?.isNotEmpty() == true) { "No chapter pages were saved." }
+        directory
+    }
+
     suspend fun fetchChapterPages(chapterId: String, title: String): MangaDexPageSet = withContext(Dispatchers.IO) {
         val response = getJson("/at-home/server/$chapterId?forcePort443=true")
         val chapter = response.getJSONObject("chapter")
@@ -199,11 +227,12 @@ object MangaDexClient {
             val nameMap = tagArray.optJSONObject(i)?.optJSONObject("attributes")?.optJSONObject("name")
             nameMap?.optString("en")?.takeIf { it.isNotBlank() }?.let { tagNames.add(it) }
         }
-        val status = when (attrs.optString("status")) {
+        val publicationStatus = when (attrs.optString("status")) {
             "completed" -> "Completed"
-            "hiatus" -> "On Hold"
-            "cancelled" -> "Dropped"
-            else -> "Reading"
+            "hiatus" -> "Hiatus"
+            "cancelled" -> "Cancelled"
+            "ongoing" -> "Ongoing"
+            else -> attrs.optString("status").replaceFirstChar { it.uppercase() }
         }
         val chapters = mutableListOf<MangaDexChapter>()
         var offset = 0
@@ -229,7 +258,7 @@ object MangaDexClient {
             if (list.length() < 500) break
             offset += list.length()
         }
-        MangaDexImport(id,title,author,description,status,cover,tagNames.distinct().joinToString(", "),chapters)
+        MangaDexImport(id,title,author,description,publicationStatus,cover,tagNames.distinct().joinToString(", "),chapters)
     }
 }
 
@@ -246,6 +275,9 @@ fun MangaLibraryScreen(database: MangaDatabase, onBack: () -> Unit) {
     var importError by remember { mutableStateOf<String?>(null) }
     var importMessage by remember { mutableStateOf<String?>(null) }
     var readingChapter by remember { mutableStateOf<MangaChapterRecord?>(null) }
+    var downloadingChapterId by remember { mutableStateOf<Long?>(null) }
+    var downloadMessage by remember { mutableStateOf<String?>(null) }
+    val context = androidx.compose.ui.platform.LocalContext.current
     fun refreshSeries() { series = database.getMangaSeries() }
     fun refreshChapters() { chapters = selected?.let { database.getMangaChapters(it.id) } ?: emptyList() }
 
@@ -293,6 +325,7 @@ fun MangaLibraryScreen(database: MangaDatabase, onBack: () -> Unit) {
         } else {
             val manga = selected!!
             Text("${chapters.size} chapters • ${manga.sourceName}", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+            downloadMessage?.let { Text(it, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelSmall) }
             if (manga.coverUrl.isNotBlank()) Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.Top) { MangaCover(manga.coverUrl, Modifier.size(92.dp, 128.dp)); Spacer(Modifier.width(12.dp)); Column { if (manga.author.isNotBlank()) Text(manga.author, fontWeight = FontWeight.SemiBold); if (manga.genres.isNotBlank()) Text(manga.genres, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) } }
             if (manga.description.isNotBlank()) { Spacer(Modifier.height(8.dp)); Text(manga.description, style = MaterialTheme.typography.bodySmall, maxLines = 4) }
             if (manga.genres.isNotBlank()) Text(manga.genres, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -311,8 +344,27 @@ fun MangaLibraryScreen(database: MangaDatabase, onBack: () -> Unit) {
                 items(chapters, key = { it.id }) { chapter ->
                     ListItem(
                         headlineContent = { Text(if (chapter.chapterNumber > 0) "Chapter ${chapter.chapterNumber}: ${chapter.title}" else chapter.title, fontWeight = FontWeight.Medium) },
-                        supportingContent = { Text(listOf(chapter.volume.takeIf { it.isNotBlank() }?.let { "Vol. $it" },chapter.language.uppercase(),chapter.groupName).filterNotNull().filter { it.isNotBlank() }.joinToString(" • ").ifBlank { manga.sourceName }, color = MaterialTheme.colorScheme.onSurfaceVariant) },
+                        supportingContent = { Text(listOf(chapter.volume.takeIf { it.isNotBlank() }?.let { "Vol. $it" },chapter.language.uppercase(),chapter.groupName).filterNotNull().filter { it.isNotBlank() }.joinToString(" • ").ifBlank { manga.sourceName } + if (chapter.isDownloaded) " • Downloaded" else "", color = MaterialTheme.colorScheme.onSurfaceVariant) },
                         leadingContent = { Checkbox(checked = chapter.isRead, onCheckedChange = { checked -> database.updateMangaChapterRead(chapter.id,checked); refreshChapters() }) },
+                        trailingContent = {
+                            if (chapter.isDownloaded) Text("Saved", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
+                            else TextButton(enabled = downloadingChapterId == null && chapter.sourceUrl.contains("mangadex.org/chapter/"), onClick = {
+                                downloadingChapterId = chapter.id
+                                downloadMessage = "Downloading ${chapter.title}…"
+                                scope.launch {
+                                    try {
+                                        val chapterId = chapter.sourceUrl.substringAfterLast("/")
+                                        val directory = File(context.filesDir, "manga/chapter_${chapter.id}")
+                                        val saved = MangaDexClient.downloadChapter(chapterId, directory)
+                                        database.setChapterDownload(chapter.id, saved.absolutePath)
+                                        refreshChapters()
+                                        downloadMessage = "Saved ${chapter.title} for offline reading."
+                                    } catch (e: Exception) {
+                                        downloadMessage = e.message ?: "Couldn't download this chapter."
+                                    } finally { downloadingChapterId = null }
+                                }
+                            }) { if (downloadingChapterId == chapter.id) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp) else Text("Save") }
+                        },
                         modifier = Modifier.clickable { readingChapter = chapter }
                     )
                     HorizontalDivider()
@@ -422,13 +474,22 @@ private fun MangaDexChapterReaderScreen(
     var loading by remember(chapter.id) { mutableStateOf(true) }
     var error by remember(chapter.id) { mutableStateOf<String?>(null) }
     var pageCount by remember(chapter.id) { mutableIntStateOf(0) }
-    LaunchedEffect(chapter.id) {
+    var localPages by remember(chapter.id) { mutableStateOf(false) }
+    LaunchedEffect(chapter.id, chapter.localPath) {
         loading = true
         error = null
         try {
-            val result = MangaDexClient.fetchChapterPages(chapter.sourceUrl.substringAfterLast('/'), chapter.title)
-            pages = result.urls
-            pageCount = result.urls.size
+            val savedDirectory = chapter.localPath.takeIf { it.isNotBlank() }?.let(::File)
+            val savedFiles = savedDirectory?.listFiles()?.filter { it.isFile }?.sortedBy { it.name }
+            if (!savedFiles.isNullOrEmpty()) {
+                pages = savedFiles.map { it.absolutePath }
+                localPages = true
+            } else {
+                val result = MangaDexClient.fetchChapterPages(chapter.sourceUrl.substringAfterLast("/"), chapter.title)
+                pages = result.urls
+                localPages = false
+            }
+            pageCount = pages.size
             onRead()
         } catch (e: Exception) {
             error = e.message ?: "Unable to load this chapter."
@@ -442,7 +503,7 @@ private fun MangaDexChapterReaderScreen(
             Column(Modifier.weight(1f)) {
                 Text("MANGADEX", color = MaterialTheme.colorScheme.primary, fontSize = 10.sp, letterSpacing = 2.sp)
                 Text(chapter.title, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                Text("MangaDex • ${chapter.groupName.ifBlank { "Scanlation group" }}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                Text((if (localPages) "Offline copy" else "MangaDex") + " • ${chapter.groupName.ifBlank { "Scanlation group" }}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
             }
             if (pageCount > 0) Text("$pageCount pages", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -466,7 +527,7 @@ private fun MangaDexChapterReaderScreen(
                 contentPadding = PaddingValues(bottom = 24.dp)
             ) {
                 items(pages.size) { index ->
-                    MangaDexPageImage(url = pages[index], pageNumber = index + 1)
+                    MangaDexPageImage(url = pages[index], pageNumber = index + 1, localFile = localPages)
                 }
             }
         }
@@ -474,12 +535,17 @@ private fun MangaDexChapterReaderScreen(
 }
 
 @Composable
-private fun MangaDexPageImage(url: String, pageNumber: Int) {
+private fun MangaDexPageImage(url: String, pageNumber: Int, localFile: Boolean) {
     var bitmap by remember(url) { mutableStateOf<android.graphics.Bitmap?>(null) }
     var failed by remember(url) { mutableStateOf(false) }
     LaunchedEffect(url) {
         withContext(Dispatchers.IO) {
             try {
+                if (localFile) {
+                    bitmap = BitmapFactory.decodeFile(url)
+                    if (bitmap == null) failed = true
+                    return@withContext
+                }
                 val connection = URL(url).openConnection() as HttpURLConnection
                 connection.connectTimeout = 15000
                 connection.readTimeout = 30000
