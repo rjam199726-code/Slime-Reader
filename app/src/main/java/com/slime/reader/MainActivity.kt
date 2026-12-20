@@ -328,12 +328,19 @@ fun SlimeReaderApp() {
                         "Manual" -> filtered.sortedBy { it.manualOrder }
                         else -> filtered.sortedByDescending { it.id }
                     }
-                    fun moveBook(from: Int, to: Int) {
-                        if (from !in shown.indices || to !in shown.indices || from == to) return
-                        val ids = shown.map { it.id }.toMutableList()
-                        val moving = ids.removeAt(from)
-                        ids.add(to, moving)
-                        database.saveManualOrder(ids)
+                    fun prepareManualOrder() {
+                        database.saveManualOrder(shown.map { it.id })
+                        books = database.getBooks().map { row -> Book(row.id, row.name, Uri.parse(row.uri), row.format, row.coverUri, row.author, row.series, row.genre, row.publisher, row.readingStatus, row.progressPercent, row.lastReadAt, row.manualOrder) }
+                        sortBy = "Manual"
+                    }
+                    fun moveBookById(bookId: Long, direction: Int) {
+                        val ordered = books.sortedBy { it.manualOrder }.toMutableList()
+                        val from = ordered.indexOfFirst { it.id == bookId }
+                        val to = from + direction
+                        if (from < 0 || to !in ordered.indices) return
+                        val moving = ordered.removeAt(from)
+                        ordered.add(to, moving)
+                        database.saveManualOrder(ordered.map { it.id })
                         books = database.getBooks().map { row -> Book(row.id, row.name, Uri.parse(row.uri), row.format, row.coverUri, row.author, row.series, row.genre, row.publisher, row.readingStatus, row.progressPercent, row.lastReadAt, row.manualOrder) }
                     }
                     if (selectionMode) {
@@ -389,17 +396,16 @@ fun SlimeReaderApp() {
                             items(shown, key = { it.id }) { book ->
                                 val index = shown.indexOfFirst { it.id == book.id }
                                 var dragDistance by remember(book.id) { mutableFloatStateOf(0f) }
-                                Box(Modifier.pointerInput(book.id, sortBy, shown) {
-                                    if (sortBy == "Manual" && shown.size == books.size) {
+                                Box(Modifier.pointerInput(book.id) {
                                         detectDragGesturesAfterLongPress(
-                                            onDragStart = { dragDistance = 0f },
+                                            onDragStart = { dragDistance = 0f; prepareManualOrder() },
                                             onDragEnd = { dragDistance = 0f },
                                             onDragCancel = { dragDistance = 0f }
                                         ) { change, amount ->
                                             change.consume()
                                             dragDistance += amount.y
-                                            if (dragDistance > 90f && index < shown.lastIndex) { moveBook(index, index + 1); dragDistance = 0f }
-                                            else if (dragDistance < -90f && index > 0) { moveBook(index, index - 1); dragDistance = 0f }
+                                            if (dragDistance > 90f) { moveBookById(book.id, 1); dragDistance = 0f }
+                                            else if (dragDistance < -90f) { moveBookById(book.id, -1); dragDistance = 0f }
                                         }
                                     }
                                 }) {
@@ -443,18 +449,17 @@ fun SlimeReaderApp() {
                                         }
                                     },
                                     modifier = Modifier
-                                        .pointerInput(book.id, sortBy, shown) {
-                                            if (sortBy == "Manual" && shown.size == books.size) {
+                                        .pointerInput(book.id) {
                                                 detectDragGesturesAfterLongPress(
-                                                    onDragStart = { dragDistance = 0f },
+                                                    onDragStart = { dragDistance = 0f; prepareManualOrder() },
                                                     onDragEnd = { dragDistance = 0f },
                                                     onDragCancel = { dragDistance = 0f }
                                                 ) { change, amount ->
                                                     change.consume()
                                                     dragDistance += amount.y
                                                     val step = 76f
-                                                    if (dragDistance > step && indexOfBook < shown.lastIndex) { moveBook(indexOfBook, indexOfBook + 1); dragDistance = 0f }
-                                                    else if (dragDistance < -step && indexOfBook > 0) { moveBook(indexOfBook, indexOfBook - 1); dragDistance = 0f }
+                                                    if (dragDistance > step) { moveBookById(book.id, 1); dragDistance = 0f }
+                                                    else if (dragDistance < -step) { moveBookById(book.id, -1); dragDistance = 0f }
                                                 }
                                             }
                                         }
