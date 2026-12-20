@@ -1,5 +1,28 @@
 package com.slime.reader
 
+import android.content.ContentValues
+import android.content.Context
+import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteOpenHelper
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.MenuBook
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
 data class MangaSeriesRecord(val id: Long, val title: String, val author: String, val description: String, val sourceName: String, val status: String)
 data class MangaChapterRecord(val id: Long, val mangaId: Long, val title: String, val chapterNumber: Double, val sourceUrl: String, val isRead: Boolean, val isDownloaded: Boolean)
@@ -36,30 +59,6 @@ class MangaDatabase(context: Context) : SQLiteOpenHelper(context.applicationCont
     fun updateMangaStatus(id: Long, status: String) { val v = ContentValues().apply { put("status",status) }; writableDatabase.update("manga_series",v,"id = ?",arrayOf(id.toString())) }
     fun updateMangaChapterRead(id: Long, read: Boolean) { val v = ContentValues().apply { put("is_read",if(read) 1 else 0) }; writableDatabase.update("manga_chapters",v,"id = ?",arrayOf(id.toString())) }
 }
-
-import android.content.ContentValues
-import android.content.Context
-import android.database.sqlite.SQLiteDatabase
-import android.database.sqlite.SQLiteOpenHelper
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.DeleteOutline
-import androidx.compose.material.icons.filled.MenuBook
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 
 @Composable
 fun MangaLibraryScreen(database: MangaDatabase, onBack: () -> Unit) {
