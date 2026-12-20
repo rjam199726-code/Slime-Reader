@@ -53,7 +53,7 @@ data class MangaDexImport(
 )
 data class MangaDexChapter(
     val id: String, val title: String, val number: Double, val volume: String,
-    val language: String, val groupName: String
+    val language: String, val groupName: String, val externalUrl: String = ""
 )
 data class MangaDexPageSet(val urls: List<String>, val chapterName: String)
 
@@ -109,7 +109,7 @@ class MangaDatabase(context: Context) : SQLiteOpenHelper(context.applicationCont
             manga.chapters.forEach { chapter ->
                 val cv = ContentValues().apply {
                     put("manga_id",seriesId); put("title",chapter.title); put("chapter_number",chapter.number)
-                    put("source_url","https://mangadex.org/chapter/${chapter.id}"); put("chapter_id",chapter.id)
+                    put("source_url",chapter.externalUrl.ifBlank { "https://mangadex.org/chapter/${chapter.id}" }); put("chapter_id",chapter.id)
                     put("language",chapter.language); put("group_name",chapter.groupName); put("volume",chapter.volume)
                 }
                 db.insertWithOnConflict("manga_chapters",null,cv,SQLiteDatabase.CONFLICT_IGNORE)
@@ -253,7 +253,8 @@ object MangaDexClient {
                     val rel = rels.optJSONObject(j) ?: continue
                     if (rel.optString("type") == "scanlation_group") group = rel.optJSONObject("attributes")?.optString("name").orEmpty()
                 }
-                chapters.add(MangaDexChapter(chapterId,chapterTitle,number,a.optString("volume"),a.optString("translatedLanguage"),group))
+                val externalUrl = a.optString("externalUrl").takeIf { it.startsWith("https://") || it.startsWith("http://") }.orEmpty()
+                chapters.add(MangaDexChapter(chapterId,chapterTitle,number,a.optString("volume"),a.optString("translatedLanguage"),group,externalUrl))
             }
             if (list.length() < 500) break
             offset += list.length()
@@ -489,11 +490,17 @@ private fun MangaDexChapterReaderScreen(
     var loading by remember(chapter.id) { mutableStateOf(true) }
     var error by remember(chapter.id) { mutableStateOf<String?>(null) }
     var pageCount by remember(chapter.id) { mutableIntStateOf(0) }
+    val context = androidx.compose.ui.platform.LocalContext.current
     var localPages by remember(chapter.id) { mutableStateOf(false) }
+    val externalChapter = !chapter.sourceUrl.contains("mangadex.org/chapter/") && chapter.localPath.isBlank()
     LaunchedEffect(chapter.id, chapter.localPath) {
         loading = true
         error = null
         try {
+            if (externalChapter) {
+                pages = emptyList()
+                localPages = false
+            } else {
             val savedDirectory = chapter.localPath.takeIf { it.isNotBlank() }?.let(::File)
             val savedFiles = savedDirectory?.listFiles()?.filter { it.isFile }?.sortedBy { it.name }
             if (!savedFiles.isNullOrEmpty()) {
@@ -503,6 +510,7 @@ private fun MangaDexChapterReaderScreen(
                 val result = MangaDexClient.fetchChapterPages(chapter.sourceUrl.substringAfterLast("/"), chapter.title)
                 pages = result.urls
                 localPages = false
+            }
             }
             pageCount = pages.size
             onRead()
@@ -524,6 +532,14 @@ private fun MangaDexChapterReaderScreen(
         }
         HorizontalDivider()
         when {
+            externalChapter -> Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Icon(Icons.Default.MenuBook, null, modifier = Modifier.size(48.dp), tint = MaterialTheme.colorScheme.primary)
+                    Text("Publisher-hosted chapter", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    Text("This chapter is hosted outside MangaDex. Slime Reader can keep it in your chapter list, but the publisher controls how it can be read. If it requires a subscription or sign-in, use your authorized account.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Button(onClick = { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse(chapter.sourceUrl))) }) { Text("Open publisher") }
+                }
+            }
             loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     CircularProgressIndicator()
