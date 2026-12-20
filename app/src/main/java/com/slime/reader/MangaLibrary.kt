@@ -6,6 +6,7 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import android.graphics.BitmapFactory
 import android.net.Uri
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -21,6 +22,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -256,9 +259,7 @@ fun MangaLibraryScreen(database: MangaDatabase, onBack: () -> Unit) {
                     items(series, key = { it.id }) { manga ->
                         Card(Modifier.fillMaxWidth().clickable { selected = manga; chapters = database.getMangaChapters(manga.id) }, shape = RoundedCornerShape(16.dp)) {
                             Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Surface(Modifier.size(62.dp, 82.dp), shape = RoundedCornerShape(9.dp), color = MaterialTheme.colorScheme.primaryContainer) {
-                                    Box(contentAlignment = Alignment.Center) { Icon(Icons.Default.MenuBook, null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(30.dp)) }
-                                }
+                                MangaCover(manga.coverUrl, Modifier.size(62.dp, 82.dp))
                                 Spacer(Modifier.width(13.dp))
                                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                     Text(manga.title, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
@@ -274,6 +275,7 @@ fun MangaLibraryScreen(database: MangaDatabase, onBack: () -> Unit) {
         } else {
             val manga = selected!!
             Text("${chapters.size} chapters • ${manga.sourceName}", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+            if (manga.coverUrl.isNotBlank()) Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.Top) { MangaCover(manga.coverUrl, Modifier.size(92.dp, 128.dp)); Spacer(Modifier.width(12.dp)); Column { if (manga.author.isNotBlank()) Text(manga.author, fontWeight = FontWeight.SemiBold); if (manga.genres.isNotBlank()) Text(manga.genres, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) } }
             if (manga.description.isNotBlank()) { Spacer(Modifier.height(8.dp)); Text(manga.description, style = MaterialTheme.typography.bodySmall, maxLines = 4) }
             if (manga.genres.isNotBlank()) Text(manga.genres, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             var statusMenu by remember(manga.id) { mutableStateOf(false) }
@@ -364,5 +366,25 @@ fun MangaLibraryScreen(database: MangaDatabase, onBack: () -> Unit) {
             confirmButton={TextButton(enabled=title.isNotBlank() && number.toDoubleOrNull()!=null,onClick={database.addMangaChapter(selected!!.id,title,number.toDouble(),sourceUrl);refreshChapters();showAddChapter=false}){Text("Add chapter")}},
             dismissButton={TextButton(onClick={showAddChapter=false}){Text("Cancel")}}
         )
+    }
+}
+
+
+@Composable
+private fun MangaCover(url: String, modifier: Modifier = Modifier) {
+    val bitmap by produceState<android.graphics.Bitmap?>(initialValue = null, key1 = url) {
+        value = withContext(Dispatchers.IO) {
+            if (url.isBlank()) null else try {
+                val connection = URL(url).openConnection()
+                connection.connectTimeout = 10000
+                connection.readTimeout = 15000
+                connection.setRequestProperty("User-Agent", "SlimeReader/1.18.0 (Android)")
+                connection.getInputStream().use { BitmapFactory.decodeStream(it) }
+            } catch (_: Exception) { null }
+        }
+    }
+    Surface(modifier, shape = RoundedCornerShape(9.dp), color = MaterialTheme.colorScheme.primaryContainer) {
+        if (bitmap != null) Image(bitmap!!.asImageBitmap(), contentDescription = "Manga cover", modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        else Box(contentAlignment = Alignment.Center) { Icon(Icons.Default.MenuBook, null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(30.dp)) }
     }
 }
