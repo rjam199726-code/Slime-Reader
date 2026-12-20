@@ -1026,6 +1026,95 @@ fun PdfReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
 }
 
 @Composable
+fun ManualBookSortScreen(
+    books: List<Book>,
+    onBack: () -> Unit,
+    onSave: (List<Long>) -> Unit
+) {
+    val ordered = remember(books) { mutableStateListOf<Book>().apply { addAll(books) } }
+    var draggingId by remember { mutableStateOf<Long?>(null) }
+    var dragDistance by remember { mutableFloatStateOf(0f) }
+    var currentIndex by remember { mutableIntStateOf(-1) }
+
+    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+        Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Back") }
+            Column(Modifier.weight(1f)) {
+                Text("Rearrange books", fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                Text("Touch and hold the grip, then drag.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            TextButton(onClick = { onSave(ordered.map { it.id }) }) { Text("Save") }
+        }
+        if (draggingId != null) {
+            Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+                Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.DragIndicator, null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Moving to position ${currentIndex + 1} of ${ordered.size}", color = MaterialTheme.colorScheme.onPrimaryContainer, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        } else {
+            Text("Your books will appear in this exact order on the shelf.", modifier = Modifier.padding(bottom = 10.dp), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(7.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
+            items(ordered, key = { it.id }) { book ->
+                val index = ordered.indexOfFirst { it.id == book.id }
+                val isDragging = draggingId == book.id
+                Surface(
+                    color = if (isDragging) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                    shape = RoundedCornerShape(14.dp),
+                    tonalElevation = if (isDragging) 4.dp else 0.dp,
+                    modifier = Modifier.fillMaxWidth().animateItem()
+                ) {
+                    Row(Modifier.height(78.dp).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            Modifier.size(44.dp).pointerInput(book.id, ordered.size) {
+                                detectDragGesturesAfterLongPress(
+                                    onDragStart = {
+                                        draggingId = book.id
+                                        currentIndex = ordered.indexOfFirst { it.id == book.id }.coerceAtLeast(0)
+                                        dragDistance = 0f
+                                    },
+                                    onDragEnd = { draggingId = null; dragDistance = 0f },
+                                    onDragCancel = { draggingId = null; dragDistance = 0f }
+                                ) { change, amount ->
+                                    change.consume()
+                                    dragDistance += amount.y
+                                    val step = 78.dp.toPx()
+                                    while (dragDistance >= step && currentIndex < ordered.lastIndex) {
+                                        val moving = ordered.removeAt(currentIndex)
+                                        currentIndex += 1
+                                        ordered.add(currentIndex, moving)
+                                        dragDistance -= step
+                                    }
+                                    while (dragDistance <= -step && currentIndex > 0) {
+                                        val moving = ordered.removeAt(currentIndex)
+                                        currentIndex -= 1
+                                        ordered.add(currentIndex, moving)
+                                        dragDistance += step
+                                    }
+                                }
+                            },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Default.DragIndicator, "Hold and drag to reorder", tint = if (isDragging) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(28.dp))
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        BookCover(book, Modifier.size(42.dp, 58.dp))
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(book.name, maxLines = 2, fontWeight = FontWeight.SemiBold)
+                            Text(if (book.author.isNotBlank()) book.author else book.format, maxLines = 1, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Text("${index + 1}", fontWeight = FontWeight.Bold, color = if (isDragging) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 fun BookCard(
     book: Book,
     onClick: () -> Unit,
