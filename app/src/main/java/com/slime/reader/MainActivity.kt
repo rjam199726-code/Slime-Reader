@@ -389,6 +389,21 @@ fun SlimeReaderApp() {
                         LazyVerticalGrid(columns = GridCells.Fixed(2), contentPadding = PaddingValues(bottom = 24.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             items(shown, key = { it.id }) { book ->
                                 val index = shown.indexOfFirst { it.id == book.id }
+                                var dragDistance by remember(book.id) { mutableFloatStateOf(0f) }
+                                Box(Modifier.pointerInput(book.id, sortBy, shown) {
+                                    if (sortBy == "Manual" && shown.size == books.size) {
+                                        detectDragGesturesAfterLongPress(
+                                            onDragStart = { dragDistance = 0f },
+                                            onDragEnd = { dragDistance = 0f },
+                                            onDragCancel = { dragDistance = 0f }
+                                        ) { change, amount ->
+                                            change.consume()
+                                            dragDistance += amount.y
+                                            if (dragDistance > 90f && index < shown.lastIndex) { moveBook(index, index + 1); dragDistance = 0f }
+                                            else if (dragDistance < -90f && index > 0) { moveBook(index, index - 1); dragDistance = 0f }
+                                        }
+                                    }
+                                }) {
                                 BookCard(
                                     book,
                                     onClick = { if (selectionMode) selectedBookIds = if (book.id in selectedBookIds) selectedBookIds - book.id else selectedBookIds + book.id else selected = book },
@@ -402,6 +417,7 @@ fun SlimeReaderApp() {
                                     canMoveUp = index > 0,
                                     canMoveDown = index < shown.lastIndex
                                 )
+                                }
                             }
                         }
                     } else {
