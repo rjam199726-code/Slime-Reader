@@ -7,6 +7,7 @@ import android.database.sqlite.SQLiteOpenHelper
 import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -438,6 +439,7 @@ private fun MangaDexChapterReaderScreen(
             Column(Modifier.weight(1f)) {
                 Text("MANGADEX", color = MaterialTheme.colorScheme.primary, fontSize = 10.sp, letterSpacing = 2.sp)
                 Text(chapter.title, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                Text("MangaDex • ${chapter.groupName.ifBlank { "Scanlation group" }}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
             }
             if (pageCount > 0) Text("$pageCount pages", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
