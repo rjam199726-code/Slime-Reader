@@ -1047,7 +1047,7 @@ fun ManualBookSortScreen(
             IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Back") }
             Column(Modifier.weight(1f)) {
                 Text("Rearrange books", fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                Text("Touch and hold anywhere on a book, then drag it.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Press and hold a book, then move it up or down.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             TextButton(onClick = { onSave(ordered.map { it.id }) }) { Text("Save") }
         }
@@ -1071,7 +1071,7 @@ fun ManualBookSortScreen(
                     shape = RoundedCornerShape(14.dp),
                     tonalElevation = if (isDragging) 4.dp else 0.dp,
                     modifier = Modifier.fillMaxWidth()
-                        .pointerInput(book.id) {
+                        .pointerInput(book.id, ordered.size) {
                             detectDragGesturesAfterLongPress(
                                 onDragStart = {
                                     draggingId = book.id
@@ -1083,7 +1083,7 @@ fun ManualBookSortScreen(
                             ) { change, amount ->
                                 change.consume()
                                 dragDistance += amount.y
-                                val step = 89.dp.toPx()
+                                val step = 36.dp.toPx()
                                 while (dragDistance >= step && currentIndex < ordered.lastIndex) {
                                     moveBook(currentIndex, currentIndex + 1)
                                     currentIndex += 1
