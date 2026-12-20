@@ -211,3 +211,4 @@ fun MangaLibraryScreen(database: MangaDatabase, onBack: () -> Unit) {
         )
     }
 }
+
