@@ -408,7 +408,7 @@ fun SlimeReaderApp() {
                                             else if (dragDistance < -90f) { moveBookById(book.id, -1); dragDistance = 0f }
                                         }
                                     }
-                                }) {
+                                ) {
                                 BookCard(
                                     book,
                                     onClick = { if (selectionMode) selectedBookIds = if (book.id in selectedBookIds) selectedBookIds - book.id else selectedBookIds + book.id else selected = book },
