@@ -10,8 +10,19 @@ android {
         applicationId = "com.slime.reader"
         minSdk = 26
         targetSdk = 35
-        versionCode = 24
-        versionName = "1.14.0-alpha"
+        versionCode = 25
+        versionName = "1.15.0-alpha"
+    }
+    signingConfigs {
+        create("distribution") {
+            storeFile = file(System.getenv("SLIME_KEYSTORE_PATH") ?: "distribution.keystore")
+            storePassword = System.getenv("SLIME_KEYSTORE_PASSWORD") ?: ""
+            keyAlias = System.getenv("SLIME_KEY_ALIAS") ?: "slime-reader"
+            keyPassword = System.getenv("SLIME_KEY_PASSWORD") ?: ""
+        }
+    }
+    buildTypes {
+        getByName("debug") { signingConfig = signingConfigs.getByName("distribution") }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
