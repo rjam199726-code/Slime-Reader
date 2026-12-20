@@ -359,7 +359,7 @@ private object MangaDexConnector : MangaSourceConnector {
 object MangaSourceRegistry {
     private val connectors: List<MangaSourceConnector> = listOf(MangaDexConnector)
 
-    suspend fun importSeries(url: String, languageCode: String): MangaDexImport {
+    suspend fun importSeries(url: String, languageCode: String): MangaSourceImport {
         val uri = Uri.parse(url.trim())
         require(uri.scheme == "https" || uri.scheme == "http") {
             "Enter a complete website link beginning with https://."
@@ -594,6 +594,7 @@ fun MangaLibraryScreen(database: MangaDatabase, onBack: () -> Unit) {
     }
 }
 
+}
 
 @Composable
 private fun MangaCover(url: String, modifier: Modifier = Modifier) {
@@ -611,7 +612,6 @@ private fun MangaCover(url: String, modifier: Modifier = Modifier) {
     Surface(modifier, shape = RoundedCornerShape(9.dp), color = MaterialTheme.colorScheme.primaryContainer) {
         if (bitmap != null) Image(bitmap!!.asImageBitmap(), contentDescription = "Manga cover", modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         else Box(contentAlignment = Alignment.Center) { Icon(Icons.Default.MenuBook, null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(30.dp)) }
-    }
     }
 }
 
