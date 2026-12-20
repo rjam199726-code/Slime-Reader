@@ -64,7 +64,7 @@ import kotlinx.coroutines.Dispatchers
 import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.withContext
 
-data class Book(val id: Long, val name: String, val uri: Uri, val format: String, val coverUri: String? = null, val author: String = "", val series: String = "", val genre: String = "", val publisher: String = "", val readingStatus: String = "Want to Read", val progressPercent: Int = 0, val lastReadAt: Long = 0L)
+data class Book(val id: Long, val name: String, val uri: Uri, val format: String, val coverUri: String? = null, val author: String = "", val series: String = "", val genre: String = "", val publisher: String = "", val readingStatus: String = "Want to Read", val progressPercent: Int = 0, val lastReadAt: Long = 0L, val manualOrder: Int = 0)
 
 class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -105,6 +105,10 @@ fun SlimeReaderApp() {
     var selected by remember { mutableStateOf<Book?>(null) }
     var editingBook by remember { mutableStateOf<Book?>(null) }
     var sortBy by remember { mutableStateOf("Recently added") }
+    var selectionMode by remember { mutableStateOf(false) }
+    var selectedBookIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var showBulkShelfDialog by remember { mutableStateOf(false) }
+    var bulkShelfIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
     var formatFilter by remember { mutableStateOf("All formats") }
     var statusFilter by remember { mutableStateOf("All statuses") }
     var showSortMenu by remember { mutableStateOf(false) }
@@ -120,7 +124,7 @@ fun SlimeReaderApp() {
         if (ext in listOf("epub", "pdf", "txt") && books.none { it.uri.toString() == uri.toString() }) {
             val cover = CoverExtractor.createCover(context, uri, ext)
             database.addBook(name, uri.toString(), ext.uppercase(), cover?.toString())
-            books = database.getBooks().map { row -> Book(row.id, row.name, Uri.parse(row.uri), row.format, row.coverUri, row.author, row.series, row.genre, row.publisher, row.readingStatus, row.progressPercent, row.lastReadAt) }
+            books = database.getBooks().map { row -> Book(row.id, row.name, Uri.parse(row.uri), row.format, row.coverUri, row.author, row.series, row.genre, row.publisher, row.readingStatus, row.progressPercent, row.lastReadAt, row.manualOrder) }
         }
     }
     val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
@@ -182,6 +186,7 @@ fun SlimeReaderApp() {
                         IconButton(onClick = { showVocabulary = true }) { Icon(Icons.Default.Translate, "Vocabulary notebook") }
                         IconButton(onClick = { readingStats = database.getReadingStats(); showStats = true }) { Icon(Icons.Default.BarChart, "Reading statistics") }
                         IconButton(onClick = { showThemePicker = true }) { Icon(Icons.Default.Palette, "Choose theme color") }
+                        IconButton(onClick = { selectionMode = !selectionMode; selectedBookIds = emptySet() }) { Icon(if (selectionMode) Icons.Default.Close else Icons.Default.Checklist, if (selectionMode) "Exit selection" else "Select books") }
                         IconButton(onClick = { dark = !dark; readerSettings.darkTheme = dark }) { Icon(if (dark) Icons.Default.LightMode else Icons.Default.DarkMode, "Toggle theme") }
                     }
                     Spacer(Modifier.height(18.dp))
@@ -223,7 +228,7 @@ fun SlimeReaderApp() {
                         Box {
                             TextButton(onClick = { showSortMenu = true }) { Icon(Icons.Default.Sort, null); Text(sortBy) }
                             DropdownMenu(expanded = showSortMenu, onDismissRequest = { showSortMenu = false }) {
-                                listOf("Recently added", "Title", "Author", "Series").forEach { option ->
+                                listOf("Recently added", "Title", "Author", "Series", "Manual").forEach { option ->
                                     DropdownMenuItem(text = { Text(option) }, onClick = { sortBy = option; showSortMenu = false })
                                 }
                             }
@@ -278,7 +283,26 @@ fun SlimeReaderApp() {
                         "Title" -> filtered.sortedBy { it.name.lowercase() }
                         "Author" -> filtered.sortedBy { it.author.lowercase() }
                         "Series" -> filtered.sortedWith(compareBy<Book> { it.series.isBlank() }.thenBy { it.series.lowercase() }.thenBy { it.name.lowercase() })
+                        "Manual" -> filtered.sortedBy { it.manualOrder }
                         else -> filtered.sortedByDescending { it.id }
+                    }
+                    if (selectionMode) {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                            shape = RoundedCornerShape(14.dp)
+                        ) {
+                            Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text("${selectedBookIds.size} selected", Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                                TextButton(onClick = { selectedBookIds = shown.map { it.id }.toSet() }) { Text("Select all") }
+                                TextButton(onClick = { selectedBookIds = emptySet() }) { Text("Clear") }
+                                Button(onClick = { bulkShelfIds = emptySet(); showBulkShelfDialog = true }, enabled = selectedBookIds.isNotEmpty()) {
+                                    Icon(Icons.Default.FolderSpecial, null)
+                                    Spacer(Modifier.width(5.dp))
+                                    Text("Add to shelves")
+                                }
+                            }
+                        }
                     }
                     if (shown.isEmpty()) {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -290,17 +314,46 @@ fun SlimeReaderApp() {
                         }
                     } else if (grid) {
                         LazyVerticalGrid(columns = GridCells.Fixed(2), contentPadding = PaddingValues(bottom = 24.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            items(shown, key = { it.id }) { book -> BookCard(book, onClick = { selected = book }, onEdit = { editingBook = book }) }
+                            items(shown, key = { it.id }) { book ->
+                                val index = shown.indexOfFirst { it.id == book.id }
+                                BookCard(
+                                    book,
+                                    onClick = { if (selectionMode) selectedBookIds = if (book.id in selectedBookIds) selectedBookIds - book.id else selectedBookIds + book.id else selected = book },
+                                    onEdit = { editingBook = book },
+                                    selectionMode = selectionMode,
+                                    isSelected = book.id in selectedBookIds,
+                                    onToggleSelection = { selectedBookIds = if (book.id in selectedBookIds) selectedBookIds - book.id else selectedBookIds + book.id },
+                                    showReorder = sortBy == "Manual" && shown.size == books.size,
+                                    onMoveUp = { if (index > 0) { val ids = shown.map { it.id }.toMutableList(); val tmp = ids[index - 1]; ids[index - 1] = ids[index]; ids[index] = tmp; database.saveManualOrder(ids); books = database.getBooks().map { row -> Book(row.id, row.name, Uri.parse(row.uri), row.format, row.coverUri, row.author, row.series, row.genre, row.publisher, row.readingStatus, row.progressPercent, row.lastReadAt, row.manualOrder) } } },
+                                    onMoveDown = { if (index < shown.lastIndex) { val ids = shown.map { it.id }.toMutableList(); val tmp = ids[index + 1]; ids[index + 1] = ids[index]; ids[index] = tmp; database.saveManualOrder(ids); books = database.getBooks().map { row -> Book(row.id, row.name, Uri.parse(row.uri), row.format, row.coverUri, row.author, row.series, row.genre, row.publisher, row.readingStatus, row.progressPercent, row.lastReadAt, row.manualOrder) } },
+                                    canMoveUp = index > 0,
+                                    canMoveDown = index < shown.lastIndex
+                                )
+                            }
                         }
                     } else {
                         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
                             items(shown, key = { it.id }) { book ->
+                                val indexOfBook = shown.indexOfFirst { it.id == book.id }
                                 ListItem(
                                     headlineContent = { Text(book.name, maxLines = 2) },
                                     supportingContent = { Column { Text(listOf(book.author, book.series, book.format, book.readingStatus).filter { it.isNotBlank() }.joinToString(" • ")); if (book.progressPercent > 0) { LinearProgressIndicator(progress = { book.progressPercent / 100f }, modifier = Modifier.fillMaxWidth().padding(top = 5.dp)); Text("${book.progressPercent}% read", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) } } },
-                                    leadingContent = { BookCover(book, Modifier.size(58.dp, 76.dp)) },
-                                    trailingContent = { IconButton(onClick = { editingBook = book }) { Icon(Icons.Default.Edit, "Edit book details") } },
-                                    modifier = Modifier.clickable { selected = book }
+                                    leadingContent = {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            if (selectionMode) Checkbox(checked = book.id in selectedBookIds, onCheckedChange = { checked -> selectedBookIds = if (checked) selectedBookIds + book.id else selectedBookIds - book.id })
+                                            BookCover(book, Modifier.size(58.dp, 76.dp))
+                                        }
+                                    },
+                                    trailingContent = {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            if (sortBy == "Manual" && shown.size == books.size) {
+                                                IconButton(onClick = { if (indexOfBook > 0) { val ids = shown.map { it.id }.toMutableList(); val t = ids[indexOfBook - 1]; ids[indexOfBook - 1] = ids[indexOfBook]; ids[indexOfBook] = t; database.saveManualOrder(ids); books = database.getBooks().map { row -> Book(row.id, row.name, Uri.parse(row.uri), row.format, row.coverUri, row.author, row.series, row.genre, row.publisher, row.readingStatus, row.progressPercent, row.lastReadAt, row.manualOrder) } } }, enabled = indexOfBook > 0) { Icon(Icons.Default.KeyboardArrowUp, "Move up") }
+                                                IconButton(onClick = { if (indexOfBook < shown.lastIndex) { val ids = shown.map { it.id }.toMutableList(); val t = ids[indexOfBook + 1]; ids[indexOfBook + 1] = ids[indexOfBook]; ids[indexOfBook] = t; database.saveManualOrder(ids); books = database.getBooks().map { row -> Book(row.id, row.name, Uri.parse(row.uri), row.format, row.coverUri, row.author, row.series, row.genre, row.publisher, row.readingStatus, row.progressPercent, row.lastReadAt, row.manualOrder) } } }, enabled = indexOfBook < shown.lastIndex) { Icon(Icons.Default.KeyboardArrowDown, "Move down") }
+                                            }
+                                            IconButton(onClick = { editingBook = book }) { Icon(Icons.Default.Edit, "Edit book details") }
+                                        }
+                                    },
+                                    modifier = Modifier.clickable { if (selectionMode) selectedBookIds = if (book.id in selectedBookIds) selectedBookIds - book.id else selectedBookIds + book.id else selected = book }
                                 )
                             }
                         }
@@ -375,10 +428,41 @@ fun SlimeReaderApp() {
                 confirmButton = { TextButton(onClick = { showManageCollections = false }) { Text("Done") } }
             )
         }
+        if (showBulkShelfDialog) {
+            AlertDialog(
+                onDismissRequest = { showBulkShelfDialog = false },
+                title = { Text("Add ${selectedBookIds.size} books to shelves") },
+                text = {
+                    Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (collections.isEmpty()) {
+                            Text("Create a shelf first using My shelves → New.")
+                        } else {
+                            Text("Choose one or more shelves. Existing shelf assignments will be kept.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            collections.forEach { shelf ->
+                                Row(Modifier.fillMaxWidth().clickable { bulkShelfIds = if (shelf.id in bulkShelfIds) bulkShelfIds - shelf.id else bulkShelfIds + shelf.id }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Checkbox(checked = shelf.id in bulkShelfIds, onCheckedChange = { checked -> bulkShelfIds = if (checked) bulkShelfIds + shelf.id else bulkShelfIds - shelf.id })
+                                    Text(shelf.name)
+                                }
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        selectedBookIds.forEach { bookId -> bulkShelfIds.forEach { shelfId -> database.addBookToCollection(bookId, shelfId) } }
+                        showBulkShelfDialog = false
+                        selectionMode = false
+                        selectedBookIds = emptySet()
+                        if (activeCollectionId != null) books = database.getBooks().map { row -> Book(row.id, row.name, Uri.parse(row.uri), row.format, row.coverUri, row.author, row.series, row.genre, row.publisher, row.readingStatus, row.progressPercent, row.lastReadAt, row.manualOrder) }
+                    }, enabled = bulkShelfIds.isNotEmpty() && selectedBookIds.isNotEmpty()) { Text("Add to selected shelves") }
+                },
+                dismissButton = { TextButton(onClick = { showBulkShelfDialog = false }) { Text("Cancel") } }
+            )
+        }
         if (editingBook != null) {
             BookMetadataDialog(editingBook!!, collections, database.getBookCollectionIds(editingBook!!.id), onDismiss = { editingBook = null }) { title, author, series, genre, publisher, readingStatus, collectionIds ->
                 editingBook?.let { database.updateBookMetadata(it.id, title, author, series, genre, publisher); database.updateReadingStatus(it.id, readingStatus); database.setBookCollections(it.id, collectionIds) }
-                books = database.getBooks().map { row -> Book(row.id, row.name, Uri.parse(row.uri), row.format, row.coverUri, row.author, row.series, row.genre, row.publisher, row.readingStatus, row.progressPercent, row.lastReadAt) }
+                books = database.getBooks().map { row -> Book(row.id, row.name, Uri.parse(row.uri), row.format, row.coverUri, row.author, row.series, row.genre, row.publisher, row.readingStatus, row.progressPercent, row.lastReadAt, row.manualOrder) }
                 editingBook = null
             }
         }
@@ -390,7 +474,7 @@ fun SlimeReaderApp() {
                 confirmButton = {
                     TextButton(onClick = {
                         bookToRemove?.let { database.removeBook(it.id) }
-                        books = database.getBooks().map { row -> Book(row.id, row.name, Uri.parse(row.uri), row.format, row.coverUri, row.author, row.series, row.genre, row.publisher, row.readingStatus, row.progressPercent, row.lastReadAt) }
+                        books = database.getBooks().map { row -> Book(row.id, row.name, Uri.parse(row.uri), row.format, row.coverUri, row.author, row.series, row.genre, row.publisher, row.readingStatus, row.progressPercent, row.lastReadAt, row.manualOrder) }
                         selected = null
                         bookToRemove = null
                     }) { Text("Remove") }
@@ -821,16 +905,35 @@ fun PdfReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
 }
 
 @Composable
-fun BookCard(book: Book, onClick: () -> Unit, onEdit: () -> Unit) {
-    Card(onClick = onClick, shape = RoundedCornerShape(18.dp)) {
+fun BookCard(
+    book: Book,
+    onClick: () -> Unit,
+    onEdit: () -> Unit,
+    selectionMode: Boolean = false,
+    isSelected: Boolean = false,
+    onToggleSelection: () -> Unit = {},
+    showReorder: Boolean = false,
+    onMoveUp: () -> Unit = {},
+    onMoveDown: () -> Unit = {},
+    canMoveUp: Boolean = false,
+    canMoveDown: Boolean = false
+) {
+    Card(onClick = onClick, shape = RoundedCornerShape(18.dp), border = if (isSelected) androidx.compose.foundation.BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null) {
         Column(Modifier.fillMaxWidth().padding(12.dp)) {
+            if (selectionMode) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                Checkbox(checked = isSelected, onCheckedChange = { onToggleSelection() })
+            }
             BookCover(book, Modifier.fillMaxWidth().aspectRatio(0.68f))
             Spacer(Modifier.height(10.dp))
             Text(book.name, fontWeight = FontWeight.SemiBold, maxLines = 2)
             Text(if (book.author.isNotBlank()) book.author else book.format, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, maxLines = 1)
             Text(book.readingStatus, color = MaterialTheme.colorScheme.primary, fontSize = 11.sp, maxLines = 1)
             if (book.progressPercent > 0) { LinearProgressIndicator(progress = { book.progressPercent / 100f }, modifier = Modifier.fillMaxWidth()); Text("${book.progressPercent}% read", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+                if (showReorder) {
+                    IconButton(onClick = onMoveUp, enabled = canMoveUp) { Icon(Icons.Default.KeyboardArrowUp, "Move book up") }
+                    IconButton(onClick = onMoveDown, enabled = canMoveDown) { Icon(Icons.Default.KeyboardArrowDown, "Move book down") }
+                }
                 IconButton(onClick = onEdit) { Icon(Icons.Default.Edit, "Edit book details") }
             }
         }
