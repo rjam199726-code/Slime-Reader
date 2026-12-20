@@ -1,9 +1,52 @@
 package com.slime.reader
 
+
+data class MangaSeriesRecord(val id: Long, val title: String, val author: String, val description: String, val sourceName: String, val status: String)
+data class MangaChapterRecord(val id: Long, val mangaId: Long, val title: String, val chapterNumber: Double, val sourceUrl: String, val isRead: Boolean, val isDownloaded: Boolean)
+
+class MangaDatabase(context: Context) : SQLiteOpenHelper(context.applicationContext, "slime_manga.db", null, 1) {
+    override fun onCreate(db: SQLiteDatabase) {
+        db.execSQL("CREATE TABLE manga_series (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, author TEXT NOT NULL DEFAULT '', description TEXT NOT NULL DEFAULT '', source_name TEXT NOT NULL DEFAULT 'Local', status TEXT NOT NULL DEFAULT 'Plan to Read')")
+        db.execSQL("CREATE TABLE manga_chapters (id INTEGER PRIMARY KEY AUTOINCREMENT, manga_id INTEGER NOT NULL, title TEXT NOT NULL, chapter_number REAL NOT NULL DEFAULT 0, source_url TEXT NOT NULL DEFAULT '', is_read INTEGER NOT NULL DEFAULT 0, is_downloaded INTEGER NOT NULL DEFAULT 0, FOREIGN KEY(manga_id) REFERENCES manga_series(id) ON DELETE CASCADE)")
+    }
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+
+    fun getMangaSeries(): List<MangaSeriesRecord> {
+        val rows = mutableListOf<MangaSeriesRecord>()
+        readableDatabase.query("manga_series", arrayOf("id","title","author","description","source_name","status"), null,null,null,null,"title COLLATE NOCASE ASC").use { c ->
+            while (c.moveToNext()) rows += MangaSeriesRecord(c.getLong(0),c.getString(1),c.getString(2),c.getString(3),c.getString(4),c.getString(5))
+        }
+        return rows
+    }
+    fun addMangaSeries(title: String, author: String, description: String, source: String): Long {
+        val values = ContentValues().apply { put("title",title.trim()); put("author",author.trim()); put("description",description.trim()); put("source_name",source.trim().ifBlank { "Local" }) }
+        return writableDatabase.insert("manga_series",null,values)
+    }
+    fun getMangaChapters(mangaId: Long): List<MangaChapterRecord> {
+        val rows = mutableListOf<MangaChapterRecord>()
+        readableDatabase.query("manga_chapters",arrayOf("id","manga_id","title","chapter_number","source_url","is_read","is_downloaded"),"manga_id = ?",arrayOf(mangaId.toString()),null,null,"chapter_number ASC").use { c ->
+            while (c.moveToNext()) rows += MangaChapterRecord(c.getLong(0),c.getLong(1),c.getString(2),c.getDouble(3),c.getString(4),c.getInt(5) != 0,c.getInt(6) != 0)
+        }
+        return rows
+    }
+    fun addMangaChapter(mangaId: Long, title: String, number: Double, url: String): Long {
+        val values = ContentValues().apply { put("manga_id",mangaId); put("title",title.trim()); put("chapter_number",number); put("source_url",url.trim()) }
+        return writableDatabase.insert("manga_chapters",null,values)
+    }
+    fun updateMangaStatus(id: Long, status: String) { val v = ContentValues().apply { put("status",status) }; writableDatabase.update("manga_series",v,"id = ?",arrayOf(id.toString())) }
+    fun updateMangaChapterRead(id: Long, read: Boolean) { val v = ContentValues().apply { put("is_read",if(read) 1 else 0) }; writableDatabase.update("manga_chapters",v,"id = ?",arrayOf(id.toString())) }
+}
+
+import android.content.ContentValues
+import android.content.Context
+import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteOpenHelper
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
@@ -19,7 +62,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 @Composable
-fun MangaLibraryScreen(database: LibraryDatabase, onBack: () -> Unit) {
+fun MangaLibraryScreen(database: MangaDatabase, onBack: () -> Unit) {
     var series by remember { mutableStateOf(database.getMangaSeries()) }
     var selected by remember { mutableStateOf<MangaSeriesRecord?>(null) }
     var showAddSeries by remember { mutableStateOf(false) }
@@ -134,7 +177,7 @@ fun MangaLibraryScreen(database: LibraryDatabase, onBack: () -> Unit) {
             onDismissRequest = { showAddSeries = false },
             title = { Text("Add manga to bookshelf") },
             text = {
-                Column(Modifier.heightIn(max = 420.dp).verticalScroll(androidx.compose.foundation.rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(title, { title = it }, label = { Text("Manga title") }, singleLine = true)
                     OutlinedTextField(author, { author = it }, label = { Text("Author (optional)") }, singleLine = true)
                     OutlinedTextField(description, { description = it }, label = { Text("Description (optional)") }, minLines = 2)
