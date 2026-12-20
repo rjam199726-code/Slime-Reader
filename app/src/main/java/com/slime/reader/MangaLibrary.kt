@@ -39,7 +39,7 @@ import java.io.File
 data class MangaSeriesRecord(
     val id: Long, val title: String, val author: String, val description: String,
     val sourceName: String, val status: String, val sourceUrl: String = "",
-    val coverUrl: String = "", val genres: String = ""
+    val coverUrl: String = "", val genres: String = "", val publicationStatus: String = ""
 )
 data class MangaChapterRecord(
     val id: Long, val mangaId: Long, val title: String, val chapterNumber: Double,
@@ -59,8 +59,8 @@ data class MangaDexPageSet(val urls: List<String>, val chapterName: String)
 
 class MangaDatabase(context: Context) : SQLiteOpenHelper(context.applicationContext, "slime_manga.db", null, 3) {
     override fun onCreate(db: SQLiteDatabase) {
-        db.execSQL("CREATE TABLE manga_series (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, author TEXT NOT NULL DEFAULT '', description TEXT NOT NULL DEFAULT '', source_name TEXT NOT NULL DEFAULT 'Local', status TEXT NOT NULL DEFAULT 'Plan to Read', source_url TEXT NOT NULL DEFAULT '', source_id TEXT NOT NULL DEFAULT '', cover_url TEXT NOT NULL DEFAULT '', genres TEXT NOT NULL DEFAULT '')")
-        db.execSQL("CREATE TABLE manga_chapters (id INTEGER PRIMARY KEY AUTOINCREMENT, manga_id INTEGER NOT NULL, title TEXT NOT NULL, chapter_number REAL NOT NULL DEFAULT 0, source_url TEXT NOT NULL DEFAULT '', is_read INTEGER NOT NULL DEFAULT 0, is_downloaded INTEGER NOT NULL DEFAULT 0, chapter_id TEXT NOT NULL DEFAULT '', language TEXT NOT NULL DEFAULT '', group_name TEXT NOT NULL DEFAULT '', volume TEXT NOT NULL DEFAULT '', FOREIGN KEY(manga_id) REFERENCES manga_series(id) ON DELETE CASCADE)")
+        db.execSQL("CREATE TABLE manga_series (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, author TEXT NOT NULL DEFAULT '', description TEXT NOT NULL DEFAULT '', source_name TEXT NOT NULL DEFAULT 'Local', status TEXT NOT NULL DEFAULT 'Plan to Read', source_url TEXT NOT NULL DEFAULT '', source_id TEXT NOT NULL DEFAULT '', cover_url TEXT NOT NULL DEFAULT '', genres TEXT NOT NULL DEFAULT '', publication_status TEXT NOT NULL DEFAULT '')")
+        db.execSQL("CREATE TABLE manga_chapters (id INTEGER PRIMARY KEY AUTOINCREMENT, manga_id INTEGER NOT NULL, title TEXT NOT NULL, chapter_number REAL NOT NULL DEFAULT 0, source_url TEXT NOT NULL DEFAULT '', is_read INTEGER NOT NULL DEFAULT 0, is_downloaded INTEGER NOT NULL DEFAULT 0, chapter_id TEXT NOT NULL DEFAULT '', language TEXT NOT NULL DEFAULT '', group_name TEXT NOT NULL DEFAULT '', volume TEXT NOT NULL DEFAULT '', local_path TEXT NOT NULL DEFAULT '', FOREIGN KEY(manga_id) REFERENCES manga_series(id) ON DELETE CASCADE)")
         db.execSQL("CREATE UNIQUE INDEX manga_chapter_source_id ON manga_chapters(chapter_id) WHERE chapter_id != ''")
     }
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -83,8 +83,8 @@ class MangaDatabase(context: Context) : SQLiteOpenHelper(context.applicationCont
 
     fun getMangaSeries(): List<MangaSeriesRecord> {
         val rows = mutableListOf<MangaSeriesRecord>()
-        readableDatabase.query("manga_series", arrayOf("id","title","author","description","source_name","status","source_url","cover_url","genres"), null,null,null,null,"title COLLATE NOCASE ASC").use { c ->
-            while (c.moveToNext()) rows += MangaSeriesRecord(c.getLong(0),c.getString(1),c.getString(2),c.getString(3),c.getString(4),c.getString(5),c.getString(6),c.getString(7),c.getString(8))
+        readableDatabase.query("manga_series", arrayOf("id","title","author","description","source_name","status","source_url","cover_url","genres","publication_status"), null,null,null,null,"title COLLATE NOCASE ASC").use { c ->
+            while (c.moveToNext()) rows += MangaSeriesRecord(c.getLong(0),c.getString(1),c.getString(2),c.getString(3),c.getString(4),c.getString(5),c.getString(6),c.getString(7),c.getString(8),c.getString(9))
         }
         return rows
     }
@@ -326,7 +326,7 @@ fun MangaLibraryScreen(database: MangaDatabase, onBack: () -> Unit) {
             val manga = selected!!
             Text("${chapters.size} chapters • ${manga.sourceName}", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
             downloadMessage?.let { Text(it, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelSmall) }
-            if (manga.coverUrl.isNotBlank()) Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.Top) { MangaCover(manga.coverUrl, Modifier.size(92.dp, 128.dp)); Spacer(Modifier.width(12.dp)); Column { if (manga.author.isNotBlank()) Text(manga.author, fontWeight = FontWeight.SemiBold); if (manga.genres.isNotBlank()) Text(manga.genres, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) } }
+            if (manga.coverUrl.isNotBlank()) Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.Top) { MangaCover(manga.coverUrl, Modifier.size(92.dp, 128.dp)); Spacer(Modifier.width(12.dp)); Column { if (manga.author.isNotBlank()) Text(manga.author, fontWeight = FontWeight.SemiBold); if (manga.publicationStatus.isNotBlank()) Text("Publication: ${manga.publicationStatus}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant); if (manga.genres.isNotBlank()) Text(manga.genres, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) } }
             if (manga.description.isNotBlank()) { Spacer(Modifier.height(8.dp)); Text(manga.description, style = MaterialTheme.typography.bodySmall, maxLines = 4) }
             if (manga.genres.isNotBlank()) Text(manga.genres, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             var statusMenu by remember(manga.id) { mutableStateOf(false) }
