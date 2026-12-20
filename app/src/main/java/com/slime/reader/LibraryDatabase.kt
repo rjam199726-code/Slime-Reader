@@ -279,7 +279,11 @@ class LibraryDatabase(private val appContext: Context) : SQLiteOpenHelper(appCon
 
     fun exportBackup(output: OutputStream) {
         val db = writableDatabase
-        db.rawQuery("PRAGMA wal_checkpoint(FULL)", null).use { it.moveToFirst() }
+        db.rawQuery("PRAGMA wal_checkpoint(TRUNCATE)", null).use { cursor ->
+            if (cursor.moveToFirst() && cursor.getInt(0) != 0) {
+                throw IllegalStateException("The library database is busy. Close the reader and try the backup again.")
+            }
+        }
         close()
         appContext.getDatabasePath("slime_reader.db").inputStream().use { it.copyTo(output) }
         output.flush()
@@ -292,6 +296,9 @@ class LibraryDatabase(private val appContext: Context) : SQLiteOpenHelper(appCon
             input.use { source -> temporaryFile.outputStream().use { destination -> source.copyTo(destination) } }
             val checkDb = SQLiteDatabase.openDatabase(temporaryFile.absolutePath, null, SQLiteDatabase.OPEN_READONLY)
             try {
+                if (checkDb.version != 12) {
+                    throw IllegalArgumentException("This backup was made with an incompatible Slime Reader database version.")
+                }
                 checkDb.rawQuery("PRAGMA integrity_check", null).use { cursor ->
                     if (!cursor.moveToFirst() || cursor.getString(0) != "ok") {
                         throw IllegalArgumentException("The selected file is not a valid Slime Reader database backup.")
