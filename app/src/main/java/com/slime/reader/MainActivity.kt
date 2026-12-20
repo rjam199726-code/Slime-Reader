@@ -18,6 +18,11 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -35,6 +40,10 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
@@ -81,6 +90,18 @@ fun SlimeReaderApp() {
     val readerSettings = remember { ReaderSettings(context) }
     var grid by remember { mutableStateOf(readerSettings.gridLayout) }
     var dark by remember { mutableStateOf(readerSettings.darkTheme) }
+    var themeColor by remember { mutableStateOf(readerSettings.themeColor) }
+    var showThemePicker by remember { mutableStateOf(false) }
+    var headerCollapsed by remember { mutableStateOf(false) }
+    val homeScrollConnection = remember {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (available.y < -6f) headerCollapsed = true
+                else if (available.y > 6f) headerCollapsed = false
+                return Offset.Zero
+            }
+        }
+    }
     var selected by remember { mutableStateOf<Book?>(null) }
     var editingBook by remember { mutableStateOf<Book?>(null) }
     var sortBy by remember { mutableStateOf("Recently added") }
@@ -126,11 +147,7 @@ fun SlimeReaderApp() {
         }
     }
 
-    MaterialTheme(colorScheme = if (dark) darkColorScheme(
-        primary = Color(0xFFE89AB5), background = Color(0xFF151316), surface = Color(0xFF211D22)
-    ) else lightColorScheme(
-        primary = Color(0xFFB9577B), background = Color(0xFFFFFBFC), surface = Color(0xFFFFF7F9)
-    )) {
+    MaterialTheme(colorScheme = slimeColorScheme(dark, themeColor)) {
         Surface(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
             if (selected != null) {
                 if (selected!!.format == "TXT") {
@@ -149,7 +166,13 @@ fun SlimeReaderApp() {
                     }
                 }
             } else {
-                Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
+                Column(Modifier.fillMaxSize().padding(horizontal = 20.dp).nestedScroll(homeScrollConnection)) {
+                    AnimatedVisibility(
+                        visible = !headerCollapsed,
+                        enter = expandVertically() + fadeIn(),
+                        exit = shrinkVertically() + fadeOut()
+                    ) {
+                        Column {
                     Spacer(Modifier.height(12.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
@@ -158,6 +181,7 @@ fun SlimeReaderApp() {
                         }
                         IconButton(onClick = { showVocabulary = true }) { Icon(Icons.Default.Translate, "Vocabulary notebook") }
                         IconButton(onClick = { readingStats = database.getReadingStats(); showStats = true }) { Icon(Icons.Default.BarChart, "Reading statistics") }
+                        IconButton(onClick = { showThemePicker = true }) { Icon(Icons.Default.Palette, "Choose theme color") }
                         IconButton(onClick = { dark = !dark; readerSettings.darkTheme = dark }) { Icon(if (dark) Icons.Default.LightMode else Icons.Default.DarkMode, "Toggle theme") }
                     }
                     Spacer(Modifier.height(18.dp))
@@ -232,6 +256,18 @@ fun SlimeReaderApp() {
                             FilterChip(selected = activeCollectionId == shelf.id, onClick = { activeCollectionId = shelf.id }, label = { Text(shelf.name) })
                         }
                     }
+                        }
+                    }
+                    if (headerCollapsed) {
+                        Row(
+                            Modifier.fillMaxWidth().clickable { headerCollapsed = false }.padding(vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("SLIME READER", Modifier.weight(1f), fontSize = 11.sp, letterSpacing = 2.sp, color = MaterialTheme.colorScheme.primary)
+                            Text("Show library controls", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                            Icon(Icons.Default.ExpandMore, "Show library controls", tint = MaterialTheme.colorScheme.primary)
+                        }
+                    }
                     val filtered = books.filter { book ->
                         (book.name.contains(query, ignoreCase = true) || book.author.contains(query, ignoreCase = true) || book.series.contains(query, ignoreCase = true) || book.genre.contains(query, ignoreCase = true)) &&
                         (formatFilter == "All formats" || book.format.equals(formatFilter, ignoreCase = true)) &&
@@ -273,6 +309,11 @@ fun SlimeReaderApp() {
             }
         }
         if (showVocabulary) VocabularyDialog(database, onDismiss = { showVocabulary = false })
+        if (showThemePicker) ThemeColorDialog(
+            selected = themeColor,
+            onSelect = { themeColor = it; readerSettings.themeColor = it },
+            onDismiss = { showThemePicker = false }
+        )
 
     if (showStats) {
             AlertDialog(
@@ -358,6 +399,69 @@ fun SlimeReaderApp() {
             )
         }
     }
+}
+
+
+private data class SlimePalette(val light: Color, val dark: Color)
+
+private fun slimeColorScheme(dark: Boolean, name: String): androidx.compose.material3.ColorScheme {
+    val palette = when (name) {
+        "lavender" -> SlimePalette(Color(0xFF7555A6), Color(0xFFC6A8F2))
+        "ocean" -> SlimePalette(Color(0xFF287C9E), Color(0xFF83D0ED))
+        "mint" -> SlimePalette(Color(0xFF287A60), Color(0xFF82D8B6))
+        "sunset" -> SlimePalette(Color(0xFFC26342), Color(0xFFF2A17C))
+        "amber" -> SlimePalette(Color(0xFF927018), Color(0xFFE8C56B))
+        "berry" -> SlimePalette(Color(0xFFA44787), Color(0xFFE6A0CE))
+        "slate" -> SlimePalette(Color(0xFF5D718B), Color(0xFFB4C7E2))
+        else -> SlimePalette(Color(0xFFB9577B), Color(0xFFE89AB5))
+    }
+    return if (dark) darkColorScheme(
+        primary = palette.dark,
+        secondary = palette.dark.copy(alpha = 0.78f),
+        background = Color(0xFF151316),
+        surface = Color(0xFF211D22)
+    ) else lightColorScheme(
+        primary = palette.light,
+        secondary = palette.light.copy(alpha = 0.82f),
+        background = Color(0xFFFFFBFC),
+        surface = Color(0xFFFFF7F9)
+    )
+}
+
+@Composable
+private fun ThemeColorDialog(selected: String, onSelect: (String) -> Unit, onDismiss: () -> Unit) {
+    val themes = listOf(
+        "rose" to "Rose",
+        "lavender" to "Lavender",
+        "ocean" to "Ocean",
+        "mint" to "Mint",
+        "sunset" to "Sunset",
+        "amber" to "Amber",
+        "berry" to "Berry",
+        "slate" to "Slate"
+    )
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Home theme color") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Choose an accent color. Your light or dark appearance setting stays independent.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                themes.chunked(2).forEach { pair ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        pair.forEach { (key, label) ->
+                            FilterChip(
+                                selected = selected == key,
+                                onClick = { onSelect(key) },
+                                label = { Text(label) },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } }
+    )
 }
 
 @Composable
@@ -720,7 +824,7 @@ fun PdfReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
 fun BookCard(book: Book, onClick: () -> Unit, onEdit: () -> Unit) {
     Card(onClick = onClick, shape = RoundedCornerShape(18.dp)) {
         Column(Modifier.fillMaxWidth().padding(12.dp)) {
-            BookCover(book, Modifier.fillMaxWidth().height(150.dp))
+            BookCover(book, Modifier.fillMaxWidth().aspectRatio(0.68f))
             Spacer(Modifier.height(10.dp))
             Text(book.name, fontWeight = FontWeight.SemiBold, maxLines = 2)
             Text(if (book.author.isNotBlank()) book.author else book.format, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, maxLines = 1)
@@ -742,8 +846,8 @@ fun BookCover(book: Book, modifier: Modifier = Modifier) {
             catch (_: Exception) { null }
         }
     }
-    Box(modifier.background(MaterialTheme.colorScheme.primary.copy(alpha = .13f), RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
-        if (bitmap != null) Image(bitmap!!.asImageBitmap(), "Cover of ${book.name}", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+    Box(modifier.background(MaterialTheme.colorScheme.primary.copy(alpha = .08f), RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
+        if (bitmap != null) Image(bitmap!!.asImageBitmap(), "Cover of ${book.name}", Modifier.fillMaxSize().padding(3.dp), contentScale = ContentScale.Fit)
         else Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text("📖", fontSize = 34.sp)
             Text(book.format, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, fontSize = 12.sp)
