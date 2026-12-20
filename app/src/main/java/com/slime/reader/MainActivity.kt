@@ -318,18 +318,40 @@ fun SlimeReaderApp() {
                     }
                     if (selectionMode) {
                         Surface(
-                            modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                            modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
                             color = MaterialTheme.colorScheme.secondaryContainer,
-                            shape = RoundedCornerShape(14.dp)
+                            shape = RoundedCornerShape(10.dp)
                         ) {
-                            Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Text("${selectedBookIds.size} selected", Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
-                                TextButton(onClick = { selectedBookIds = shown.map { it.id }.toSet() }) { Text("Select all") }
-                                TextButton(onClick = { selectedBookIds = emptySet() }) { Text("Clear") }
-                                Button(onClick = { bulkShelfIds = emptySet(); showBulkShelfDialog = true }, enabled = selectedBookIds.isNotEmpty()) {
-                                    Icon(Icons.Default.FolderSpecial, null)
-                                    Spacer(Modifier.width(5.dp))
-                                    Text("Add to shelves")
+                            Row(
+                                Modifier.fillMaxWidth().height(36.dp).padding(horizontal = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Text(
+                                    "${selectedBookIds.size} selected",
+                                    modifier = Modifier.weight(1f),
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 12.sp,
+                                    maxLines = 1
+                                )
+                                Text(
+                                    "All",
+                                    modifier = Modifier.clickable { selectedBookIds = shown.map { it.id }.toSet() }.padding(horizontal = 4.dp, vertical = 6.dp),
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontSize = 12.sp
+                                )
+                                Text(
+                                    "Clear",
+                                    modifier = Modifier.clickable { selectedBookIds = emptySet() }.padding(horizontal = 4.dp, vertical = 6.dp),
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontSize = 12.sp
+                                )
+                                IconButton(
+                                    onClick = { bulkShelfIds = emptySet(); showBulkShelfDialog = true },
+                                    enabled = selectedBookIds.isNotEmpty(),
+                                    modifier = Modifier.size(32.dp)
+                                ) {
+                                    Icon(Icons.Default.FolderSpecial, "Add selected books to shelves", modifier = Modifier.size(19.dp))
                                 }
                             }
                         }
