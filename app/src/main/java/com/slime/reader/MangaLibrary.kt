@@ -92,6 +92,18 @@ class MangaDatabase(context: Context) : SQLiteOpenHelper(context.applicationCont
         val values = ContentValues().apply { put("title",title.trim()); put("author",author.trim()); put("description",description.trim()); put("source_name",source.trim().ifBlank { "Local" }) }
         return writableDatabase.insert("manga_series",null,values)
     }
+    fun addExternalMangaSeries(title: String, url: String): Long {
+        val uri = Uri.parse(url.trim())
+        require(uri.scheme == "https" || uri.scheme == "http") { "Enter a complete website URL beginning with https://." }
+        val host = uri.host?.removePrefix("www.")?.ifBlank { "Website" } ?: "Website"
+        val values = ContentValues().apply {
+            put("title", title.trim().ifBlank { host })
+            put("source_name", host)
+            put("source_url", uri.toString())
+            put("status", "Plan to Read")
+        }
+        return writableDatabase.insertOrThrow("manga_series", null, values)
+    }
     fun importMangaDex(manga: MangaDexImport): Long {
         val db = writableDatabase
         db.beginTransaction()
@@ -376,6 +388,11 @@ fun MangaLibraryScreen(database: MangaDatabase, onBack: () -> Unit) {
             downloadMessage?.let { Text(it, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelSmall) }
             if (manga.coverUrl.isNotBlank()) Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.Top) { MangaCover(manga.coverUrl, Modifier.size(92.dp, 128.dp)); Spacer(Modifier.width(12.dp)); Column { if (manga.author.isNotBlank()) Text(manga.author, fontWeight = FontWeight.SemiBold); if (manga.publicationStatus.isNotBlank()) Text("Publication: ${manga.publicationStatus}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant); if (manga.genres.isNotBlank()) Text(manga.genres, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) } }
             if (manga.description.isNotBlank()) { Spacer(Modifier.height(8.dp)); Text(manga.description, style = MaterialTheme.typography.bodySmall, maxLines = 4) }
+            if (manga.sourceUrl.startsWith("http://") || manga.sourceUrl.startsWith("https://")) {
+                TextButton(onClick = {
+                    context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse(manga.sourceUrl)))
+                }) { Text("Open original website") }
+            }
             if (manga.genres.isNotBlank()) Text(manga.genres, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             var statusMenu by remember(manga.id) { mutableStateOf(false) }
             Box {
@@ -443,6 +460,26 @@ fun MangaLibraryScreen(database: MangaDatabase, onBack: () -> Unit) {
                     if (importing) Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) { CircularProgressIndicator(Modifier.size(20.dp),strokeWidth=2.dp); Text("Fetching manga details and chapters…") }
                     importError?.let { Text(it,color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall) }
                     importMessage?.let { Text(it,color=MaterialTheme.colorScheme.primary,style=MaterialTheme.typography.bodySmall) }
+                    HorizontalDivider()
+                    Text("Any other manga website",fontWeight=FontWeight.SemiBold)
+                    Text("If this site does not have an importer yet, you can still save its link to your bookshelf and open the original page. Chapters can be added manually.", style=MaterialTheme.typography.bodySmall, color=MaterialTheme.colorScheme.onSurfaceVariant)
+                    TextButton(
+                        enabled = importUrl.startsWith("https://") || importUrl.startsWith("http://"),
+                        onClick = {
+                            try {
+                                val uri = Uri.parse(importUrl.trim())
+                                val title = uri.pathSegments.lastOrNull()?.replace('-', ' ')?.replace('_', ' ')?.ifBlank { uri.host ?: "Web manga" } ?: (uri.host ?: "Web manga")
+                                val id = database.addExternalMangaSeries(title, importUrl)
+                                refreshSeries()
+                                selected = database.getMangaSeries().firstOrNull { it.id == id }
+                                chapters = emptyList()
+                                importMessage = "Saved this website link. You can add chapter links manually."
+                            } catch (e: Exception) {
+                                importError = e.message ?: "Could not save this website link."
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Save as external manga link") }
                     HorizontalDivider()
                     Text("Or add a local/manual entry",fontWeight=FontWeight.SemiBold)
                     OutlinedTextField(manualTitle,{manualTitle=it},label={Text("Manga title")},singleLine=true,modifier=Modifier.fillMaxWidth())
