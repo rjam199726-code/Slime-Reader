@@ -117,6 +117,7 @@ fun SlimeReaderApp() {
     var showStatusMenu by remember { mutableStateOf(false) }
     var showStats by remember { mutableStateOf(false) }
     var showVocabulary by remember { mutableStateOf(false) }
+    var showMangaLibrary by remember { mutableStateOf(false) }
     var readingStats by remember { mutableStateOf(database.getReadingStats()) }
     var pendingRestoreUri by remember { mutableStateOf<Uri?>(null) }
 
@@ -171,7 +172,9 @@ fun SlimeReaderApp() {
 
     MaterialTheme(colorScheme = slimeColorScheme(dark, themeColor)) {
         Surface(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-            if (selected != null) {
+            if (showMangaLibrary) {
+                MangaLibraryScreen(database = database, onBack = { showMangaLibrary = false })
+            } else if (selected != null) {
                 if (selected!!.format == "TXT") {
                     TxtReader(book = selected!!, database = database, onBack = { selected = null })
                 } else if (selected!!.format == "PDF") {
@@ -227,6 +230,12 @@ fun SlimeReaderApp() {
                     ) {
                         IconButton(onClick = { grid = !grid; readerSettings.gridLayout = grid }) {
                             Icon(if (grid) Icons.Default.ViewList else Icons.Default.GridView, "Change layout")
+                        }
+                        Spacer(Modifier.width(4.dp))
+                        OutlinedButton(onClick = { showMangaLibrary = true }) {
+                            Icon(Icons.Default.MenuBook, null)
+                            Spacer(Modifier.width(4.dp))
+                            Text("Manga")
                         }
                         Spacer(Modifier.width(4.dp))
                         OutlinedButton(onClick = { folderPicker.launch(null) }) {
