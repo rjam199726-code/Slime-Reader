@@ -57,7 +57,16 @@ class LibraryDatabase(context: Context) : SQLiteOpenHelper(context.applicationCo
         if (oldVersion < 9) db.execSQL("CREATE TABLE book_progress (book_id INTEGER PRIMARY KEY, progress_percent INTEGER NOT NULL DEFAULT 0, last_read_at INTEGER NOT NULL DEFAULT 0, FOREIGN KEY(book_id) REFERENCES books(id) ON DELETE CASCADE)")
         if (oldVersion < 10) db.execSQL("CREATE TABLE annotations (id INTEGER PRIMARY KEY AUTOINCREMENT, book_id INTEGER NOT NULL, type TEXT NOT NULL, content TEXT NOT NULL DEFAULT '', location TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL, FOREIGN KEY(book_id) REFERENCES books(id) ON DELETE CASCADE)")
         if (oldVersion < 11) db.execSQL("CREATE TABLE vocabulary (id INTEGER PRIMARY KEY AUTOINCREMENT, word TEXT NOT NULL, definition TEXT NOT NULL DEFAULT '', translation TEXT NOT NULL DEFAULT '', source_language TEXT NOT NULL DEFAULT '', target_language TEXT NOT NULL DEFAULT '', example TEXT NOT NULL DEFAULT '', book_title TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL)")
-        if (oldVersion < 12) db.execSQL("ALTER TABLE books ADD COLUMN manual_order INTEGER NOT NULL DEFAULT 0")
+        if (oldVersion < 12) {
+            db.execSQL("ALTER TABLE books ADD COLUMN manual_order INTEGER NOT NULL DEFAULT 0")
+            db.query("books", arrayOf("id"), null, null, null, null, "id DESC").use { cursor ->
+                var position = 0
+                while (cursor.moveToNext()) {
+                    val values = ContentValues().apply { put("manual_order", position++) }
+                    db.update("books", values, "id = ?", arrayOf(cursor.getLong(0).toString()))
+                }
+            }
+        }
     }
 
     fun getEpubLocator(bookId: Long): String? {
@@ -75,7 +84,8 @@ class LibraryDatabase(context: Context) : SQLiteOpenHelper(context.applicationCo
     }
 
     fun addBook(name: String, uri: String, format: String, coverUri: String? = null) {
-        val values = ContentValues().apply { put("name", name); put("uri", uri); put("format", format); put("cover_uri", coverUri) }
+        val nextOrder = (readableDatabase.rawQuery("SELECT COALESCE(MAX(manual_order), -1) + 1 FROM books", null).use { cursor -> if (cursor.moveToFirst()) cursor.getInt(0) else 0 })
+        val values = ContentValues().apply { put("name", name); put("uri", uri); put("format", format); put("cover_uri", coverUri); put("manual_order", nextOrder) }
         writableDatabase.insertWithOnConflict("books", null, values, SQLiteDatabase.CONFLICT_IGNORE)
     }
 
