@@ -80,6 +80,7 @@ fun SlimeReaderApp() {
     val context = LocalContext.current
     val window = (context as? Activity)?.window
     val database = remember { LibraryDatabase(context) }
+    val mangaDatabase = remember { MangaDatabase(context) }
     var books by remember { mutableStateOf(database.getBooks().map { Book(it.id, it.name, Uri.parse(it.uri), it.format, it.coverUri, it.author, it.series, it.genre, it.publisher, it.readingStatus, it.progressPercent, it.lastReadAt, it.manualOrder) }) }
     var collections by remember { mutableStateOf(database.getCollections()) }
     var activeCollectionId by remember { mutableStateOf<Long?>(null) }
@@ -173,7 +174,7 @@ fun SlimeReaderApp() {
     MaterialTheme(colorScheme = slimeColorScheme(dark, themeColor)) {
         Surface(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
             if (showMangaLibrary) {
-                MangaLibraryScreen(database = database, onBack = { showMangaLibrary = false })
+                MangaLibraryScreen(database = mangaDatabase, onBack = { showMangaLibrary = false })
             } else if (selected != null) {
                 if (selected!!.format == "TXT") {
                     TxtReader(book = selected!!, database = database, onBack = { selected = null })
