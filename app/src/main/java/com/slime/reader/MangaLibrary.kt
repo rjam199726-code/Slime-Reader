@@ -56,6 +56,17 @@ data class MangaDexChapter(
     val language: String, val groupName: String, val externalUrl: String = ""
 )
 data class MangaDexPageSet(val urls: List<String>, val chapterName: String)
+data class MangaSourceChapter(
+    val sourceId: String, val title: String, val number: Double, val volume: String = "",
+    val language: String = "", val groupName: String = "", val sourceUrl: String = ""
+)
+data class MangaSourceImport(
+    val sourceName: String, val sourceId: String, val sourceUrl: String,
+    val title: String, val author: String, val description: String,
+    val publicationStatus: String, val coverUrl: String, val genres: String,
+    val chapters: List<MangaSourceChapter>
+)
+
 
 class MangaDatabase(context: Context) : SQLiteOpenHelper(context.applicationContext, "slime_manga.db", null, 3) {
     override fun onCreate(db: SQLiteDatabase) {
@@ -104,6 +115,38 @@ class MangaDatabase(context: Context) : SQLiteOpenHelper(context.applicationCont
         }
         return writableDatabase.insertOrThrow("manga_series", null, values)
     }
+    fun importSourceManga(manga: MangaSourceImport): Long {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            val existing = db.query("manga_series", arrayOf("id"), "source_name = ? AND source_id = ?",
+                arrayOf(manga.sourceName, manga.sourceId), null, null, null).use {
+                if (it.moveToFirst()) it.getLong(0) else null
+            }
+            val values = ContentValues().apply {
+                put("title", manga.title); put("author", manga.author); put("description", manga.description)
+                put("source_name", manga.sourceName); put("source_url", manga.sourceUrl)
+                put("source_id", manga.sourceId); put("cover_url", manga.coverUrl)
+                put("genres", manga.genres); put("publication_status", manga.publicationStatus)
+                if (existing == null) put("status", "Plan to Read")
+            }
+            val seriesId = if (existing == null) db.insertOrThrow("manga_series", null, values) else {
+                db.update("manga_series", values, "id = ?", arrayOf(existing.toString()))
+                existing
+            }
+            manga.chapters.forEach { chapter ->
+                val cv = ContentValues().apply {
+                    put("manga_id", seriesId); put("title", chapter.title); put("chapter_number", chapter.number)
+                    put("source_url", chapter.sourceUrl); put("chapter_id", "${manga.sourceName.lowercase()}:${chapter.sourceId}")
+                    put("language", chapter.language); put("group_name", chapter.groupName); put("volume", chapter.volume)
+                }
+                db.insertWithOnConflict("manga_chapters", null, cv, SQLiteDatabase.CONFLICT_IGNORE)
+            }
+            db.setTransactionSuccessful()
+            return seriesId
+        } finally { db.endTransaction() }
+    }
+
     fun importMangaDex(manga: MangaDexImport): Long {
         val db = writableDatabase
         db.beginTransaction()
@@ -282,15 +325,35 @@ object MangaDexClient {
 interface MangaSourceConnector {
     val sourceName: String
     fun supports(host: String): Boolean
-    suspend fun importSeries(url: String, languageCode: String): MangaDexImport
+    suspend fun importSeries(url: String, languageCode: String): MangaSourceImport
 }
 
 private object MangaDexConnector : MangaSourceConnector {
     override val sourceName = "MangaDex"
     override fun supports(host: String): Boolean =
         host == "mangadex.org" || host == "www.mangadex.org"
-    override suspend fun importSeries(url: String, languageCode: String): MangaDexImport =
-        MangaDexClient.importFromUrl(url, languageCode)
+    override suspend fun importSeries(url: String, languageCode: String): MangaSourceImport {
+        val imported = MangaDexClient.importFromUrl(url, languageCode)
+        return MangaSourceImport(
+            sourceName = sourceName,
+            sourceId = imported.mangaId,
+            sourceUrl = "https://mangadex.org/title/${imported.mangaId}",
+            title = imported.title,
+            author = imported.author,
+            description = imported.description,
+            publicationStatus = imported.publicationStatus,
+            coverUrl = imported.coverUrl,
+            genres = imported.genres,
+            chapters = imported.chapters.map { chapter ->
+                MangaSourceChapter(
+                    sourceId = chapter.id, title = chapter.title, number = chapter.number,
+                    volume = chapter.volume, language = chapter.language,
+                    groupName = chapter.groupName,
+                    sourceUrl = chapter.externalUrl.ifBlank { "https://mangadex.org/chapter/${chapter.id}" }
+                )
+            }
+        )
+    }
 }
 
 object MangaSourceRegistry {
@@ -494,7 +557,7 @@ fun MangaLibraryScreen(database: MangaDatabase, onBack: () -> Unit) {
                     scope.launch {
                         try {
                             val result=MangaSourceRegistry.importSeries(importUrl, importLanguage)
-                            val id=database.importMangaDex(result)
+                            val id=database.importSourceManga(result)
                             refreshSeries()
                             selected=database.getMangaSeries().firstOrNull { it.id==id }
                             chapters=database.getMangaChapters(id)
