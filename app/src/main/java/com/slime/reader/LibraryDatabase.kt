@@ -59,12 +59,13 @@ class LibraryDatabase(context: Context) : SQLiteOpenHelper(context.applicationCo
         if (oldVersion < 11) db.execSQL("CREATE TABLE vocabulary (id INTEGER PRIMARY KEY AUTOINCREMENT, word TEXT NOT NULL, definition TEXT NOT NULL DEFAULT '', translation TEXT NOT NULL DEFAULT '', source_language TEXT NOT NULL DEFAULT '', target_language TEXT NOT NULL DEFAULT '', example TEXT NOT NULL DEFAULT '', book_title TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL)")
         if (oldVersion < 12) {
             db.execSQL("ALTER TABLE books ADD COLUMN manual_order INTEGER NOT NULL DEFAULT 0")
+            val legacyBookIds = mutableListOf<Long>()
             db.query("books", arrayOf("id"), null, null, null, null, "id DESC").use { cursor ->
-                var position = 0
-                while (cursor.moveToNext()) {
-                    val values = ContentValues().apply { put("manual_order", position++) }
-                    db.update("books", values, "id = ?", arrayOf(cursor.getLong(0).toString()))
-                }
+                while (cursor.moveToNext()) legacyBookIds += cursor.getLong(0)
+            }
+            legacyBookIds.forEachIndexed { position, bookId ->
+                val values = ContentValues().apply { put("manual_order", position) }
+                db.update("books", values, "id = ?", arrayOf(bookId.toString()))
             }
         }
     }
