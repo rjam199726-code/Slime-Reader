@@ -978,8 +978,15 @@ fun BookCard(
 ) {
     Card(onClick = onClick, shape = RoundedCornerShape(18.dp), border = if (isSelected) androidx.compose.foundation.BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null) {
         Column(Modifier.fillMaxWidth().padding(12.dp)) {
-            if (selectionMode) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                Checkbox(checked = isSelected, onCheckedChange = { onToggleSelection() })
+            if (selectionMode) {
+                Row(
+                    Modifier.fillMaxWidth().clickable { onToggleSelection() }.padding(vertical = 4.dp),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(if (isSelected) "Selected" else "Select this book", color = MaterialTheme.colorScheme.primary, fontSize = 12.sp)
+                    Checkbox(checked = isSelected, onCheckedChange = { onToggleSelection() })
+                }
             }
             BookCover(book, Modifier.fillMaxWidth().aspectRatio(0.68f))
             Spacer(Modifier.height(10.dp))
