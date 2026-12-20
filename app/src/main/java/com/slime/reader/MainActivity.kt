@@ -109,6 +109,7 @@ fun SlimeReaderApp() {
     var selected by remember { mutableStateOf<Book?>(null) }
     var editingBook by remember { mutableStateOf<Book?>(null) }
     var sortBy by remember { mutableStateOf("Recently added") }
+    var reorderMode by remember { mutableStateOf(false) }
     var selectionMode by remember { mutableStateOf(false) }
     var selectedBookIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
     var showBulkShelfDialog by remember { mutableStateOf(false) }
@@ -175,7 +176,18 @@ fun SlimeReaderApp() {
 
     MaterialTheme(colorScheme = slimeColorScheme(dark, themeColor)) {
         Surface(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-            if (showMangaLibrary) {
+            if (reorderMode) {
+                ManualBookSortScreen(
+                    books = books.sortedBy { it.manualOrder },
+                    onBack = { reorderMode = false },
+                    onSave = { orderedIds ->
+                        database.saveManualOrder(orderedIds)
+                        books = database.getBooks().map { row -> Book(row.id, row.name, Uri.parse(row.uri), row.format, row.coverUri, row.author, row.series, row.genre, row.publisher, row.readingStatus, row.progressPercent, row.lastReadAt, row.manualOrder) }
+                        sortBy = "Manual"
+                        reorderMode = false
+                    }
+                )
+            } else if (showMangaLibrary) {
                 MangaLibraryScreen(database = mangaDatabase, onBack = { showMangaLibrary = false })
             } else if (selected != null) {
                 if (selected!!.format == "TXT") {
@@ -271,7 +283,7 @@ fun SlimeReaderApp() {
                             TextButton(onClick = { showSortMenu = true }) { Icon(Icons.Default.Sort, null); Text(sortBy) }
                             DropdownMenu(expanded = showSortMenu, onDismissRequest = { showSortMenu = false }) {
                                 listOf("Recently added", "Title", "Author", "Series", "Manual").forEach { option ->
-                                    DropdownMenuItem(text = { Text(option) }, onClick = { sortBy = option; showSortMenu = false })
+                                    DropdownMenuItem(text = { Text(option) }, onClick = { showSortMenu = false; if (option == "Manual") { database.saveManualOrder(books.sortedBy { it.manualOrder }.map { it.id }); reorderMode = true } else sortBy = option })
                                 }
                             }
                         }
