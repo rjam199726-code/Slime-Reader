@@ -57,6 +57,11 @@ jobs:
           grep -q 'Choose theme color' app/src/main/java/com/slime/reader/MainActivity.kt
           grep -q 'ContentScale.Fit' app/src/main/java/com/slime/reader/MainActivity.kt
           grep -q 'AnimatedVisibility' app/src/main/java/com/slime/reader/MainActivity.kt
+          grep -q '"Manual"' app/src/main/java/com/slime/reader/MainActivity.kt
+          grep -q 'selectedBookIds' app/src/main/java/com/slime/reader/MainActivity.kt
+          grep -q 'addBookToCollection' app/src/main/java/com/slime/reader/LibraryDatabase.kt
+          grep -q 'saveManualOrder' app/src/main/java/com/slime/reader/LibraryDatabase.kt
+          grep -q 'manual_order' app/src/main/java/com/slime/reader/LibraryDatabase.kt
           echo "Building Slime Reader 1.15.0-alpha from $(git rev-parse HEAD)"
 
       - name: Configure stable APK signing key
