@@ -9,6 +9,7 @@ import android.view.ActionMode
 import android.view.Menu
 import android.view.MenuItem
 import android.widget.TextView
+import android.widget.Toast
 import android.graphics.pdf.PdfRenderer
 import android.os.Bundle
 import android.app.Activity
@@ -117,6 +118,7 @@ fun SlimeReaderApp() {
     var showStats by remember { mutableStateOf(false) }
     var showVocabulary by remember { mutableStateOf(false) }
     var readingStats by remember { mutableStateOf(database.getReadingStats()) }
+    var pendingRestoreUri by remember { mutableStateOf<Uri?>(null) }
 
     fun importFromFolder(uri: Uri) {
         val name = context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null } ?: "Imported book"
@@ -138,6 +140,22 @@ fun SlimeReaderApp() {
             } catch (_: SecurityException) { }
             importFromFolder(it)
         }
+    }
+
+    val backupExporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        uri?.let {
+            try {
+                context.contentResolver.openOutputStream(it)?.use { output -> database.exportBackup(output) }
+                    ?: throw IllegalStateException("Could not open the selected backup destination.")
+                Toast.makeText(context, "Slime Reader backup saved.", Toast.LENGTH_LONG).show()
+            } catch (error: Exception) {
+                Toast.makeText(context, "Backup failed: ${error.message}", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    val backupImporter = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) pendingRestoreUri = uri
     }
 
     SideEffect {
@@ -215,6 +233,18 @@ fun SlimeReaderApp() {
                             Icon(Icons.Default.FolderOpen, null)
                             Spacer(Modifier.width(4.dp))
                             Text("Folder")
+                        }
+                        Spacer(Modifier.width(4.dp))
+                        OutlinedButton(onClick = { backupExporter.launch("slime-reader-backup.db") }) {
+                            Icon(Icons.Default.SaveAlt, null)
+                            Spacer(Modifier.width(4.dp))
+                            Text("Backup")
+                        }
+                        Spacer(Modifier.width(4.dp))
+                        OutlinedButton(onClick = { backupImporter.launch(arrayOf("application/octet-stream", "application/x-sqlite3", "*/*")) }) {
+                            Icon(Icons.Default.Restore, null)
+                            Spacer(Modifier.width(4.dp))
+                            Text("Restore")
                         }
                         Spacer(Modifier.width(6.dp))
                         Button(onClick = { picker.launch(arrayOf("application/epub+zip", "application/pdf", "text/plain", "*/*")) }) {
@@ -362,7 +392,35 @@ fun SlimeReaderApp() {
             }
         }
         if (showVocabulary) VocabularyDialog(database, onDismiss = { showVocabulary = false })
-        if (showThemePicker) ThemeColorDialog(
+        if (pendingRestoreUri != null) {
+        AlertDialog(
+            onDismissRequest = { pendingRestoreUri = null },
+            title = { Text("Restore library backup?") },
+            text = { Text("This replaces the current Slime Reader library with the selected backup, including reading progress, shelves, highlights, notes, vocabulary and statistics. Make a backup of the current library first if you may need it.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    val uri = pendingRestoreUri
+                    pendingRestoreUri = null
+                    if (uri != null) {
+                        try {
+                            context.contentResolver.openInputStream(uri)?.use { database.restoreBackup(it) }
+                                ?: throw IllegalStateException("Could not read the selected backup.")
+                            books = database.getBooks().map { row -> Book(row.id, row.name, Uri.parse(row.uri), row.format, row.coverUri, row.author, row.series, row.genre, row.publisher, row.readingStatus, row.progressPercent, row.lastReadAt, row.manualOrder) }
+                            collections = database.getCollections()
+                            readingStats = database.getReadingStats()
+                            activeCollectionId = null
+                            Toast.makeText(context, "Library backup restored.", Toast.LENGTH_LONG).show()
+                        } catch (error: Exception) {
+                            Toast.makeText(context, "Restore failed: ${error.message}", Toast.LENGTH_LONG).show()
+                        }
+                    }
+                }) { Text("Restore backup") }
+            },
+            dismissButton = { TextButton(onClick = { pendingRestoreUri = null }) { Text("Cancel") } }
+        )
+    }
+
+    if (showThemePicker) ThemeColorDialog(
             selected = themeColor,
             onSelect = { themeColor = it; readerSettings.themeColor = it },
             onDismiss = { showThemePicker = false }
