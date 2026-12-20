@@ -282,6 +282,16 @@ fun MangaLibraryScreen(database: MangaDatabase, onBack: () -> Unit) {
     fun refreshSeries() { series = database.getMangaSeries() }
     fun refreshChapters() { chapters = selected?.let { database.getMangaChapters(it.id) } ?: emptyList() }
 
+    if (readingChapter != null) {
+        MangaDexChapterReaderScreen(
+            chapter = readingChapter!!,
+            onBack = { readingChapter = null },
+            onRead = {
+                database.updateMangaChapterRead(readingChapter!!.id, true)
+                refreshChapters()
+            }
+        )
+    } else {
     Column(Modifier.fillMaxSize().padding(horizontal = 18.dp)) {
         Spacer(Modifier.height(8.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -301,7 +311,7 @@ fun MangaLibraryScreen(database: MangaDatabase, onBack: () -> Unit) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Icon(Icons.Default.MenuBook, null, modifier = Modifier.size(52.dp), tint = MaterialTheme.colorScheme.primary)
                         Text("Your manga bookshelf is empty.", fontWeight = FontWeight.SemiBold)
-                        Text("Paste a MangaDex link to add a series and its chapters.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Add a series from a supported manga website or your local library.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Button(onClick = { showAddSeries = true }) { Icon(Icons.Default.Add, null); Spacer(Modifier.width(6.dp)); Text("Add manga") }
                     }
                 }
@@ -374,10 +384,6 @@ fun MangaLibraryScreen(database: MangaDatabase, onBack: () -> Unit) {
         }
     }
 
-    if (readingChapter != null) {
-        MangaDexChapterReaderScreen(chapter = readingChapter!!, onBack = { readingChapter = null }, onRead = { database.updateMangaChapterRead(readingChapter!!.id, true); refreshChapters() })
-    }
-
     if (showAddSeries) {
         var manualTitle by remember { mutableStateOf("") }
         var manualAuthor by remember { mutableStateOf("") }
@@ -388,7 +394,7 @@ fun MangaLibraryScreen(database: MangaDatabase, onBack: () -> Unit) {
             title = { Text("Add manga") },
             text = {
                 Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Paste a MangaDex series link and choose the chapter translation language to import.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Paste a manga series link. Slime Reader will use a compatible source connector when available.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     var languageMenu by remember { mutableStateOf(false) }
                     Box {
                         OutlinedButton(onClick = { languageMenu = true }, modifier = Modifier.fillMaxWidth()) { Text("Chapter language: " + (mapOf("en" to "English", "ja" to "Japanese", "ko" to "Korean", "zh" to "Chinese (Simplified)", "zh-hk" to "Chinese (Traditional)", "es" to "Spanish", "fr" to "French", "de" to "German", "pt-br" to "Portuguese (Brazil)", "it" to "Italian", "ru" to "Russian", "ar" to "Arabic", "hi" to "Hindi")[importLanguage] ?: importLanguage)) }
@@ -396,7 +402,7 @@ fun MangaLibraryScreen(database: MangaDatabase, onBack: () -> Unit) {
                             listOf("en" to "English", "ja" to "Japanese", "ko" to "Korean", "zh" to "Chinese (Simplified)", "zh-hk" to "Chinese (Traditional)", "es" to "Spanish", "fr" to "French", "de" to "German", "pt-br" to "Portuguese (Brazil)", "it" to "Italian", "ru" to "Russian", "ar" to "Arabic", "hi" to "Hindi").forEach { (code, name) -> DropdownMenuItem(text = { Text(name) }, onClick = { importLanguage = code; languageMenu = false }) }
                         }
                     }
-                    OutlinedTextField(importUrl,{ importUrl=it },label={ Text("MangaDex URL") },singleLine=true,modifier=Modifier.fillMaxWidth(),placeholder={ Text("https://mangadex.org/title/...") })
+                    OutlinedTextField(importUrl,{ importUrl=it },label={ Text("Manga website URL") },singleLine=true,modifier=Modifier.fillMaxWidth(),placeholder={ Text("Paste a series link from a manga website") })
                     if (importing) Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) { CircularProgressIndicator(Modifier.size(20.dp),strokeWidth=2.dp); Text("Fetching manga details and chapters…") }
                     importError?.let { Text(it,color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall) }
                     importMessage?.let { Text(it,color=MaterialTheme.colorScheme.primary,style=MaterialTheme.typography.bodySmall) }
@@ -421,7 +427,7 @@ fun MangaLibraryScreen(database: MangaDatabase, onBack: () -> Unit) {
                             importMessage="Added ${result.title} with ${result.chapters.size} ${mapOf("en" to "English", "ja" to "Japanese", "ko" to "Korean", "zh" to "Simplified Chinese", "zh-hk" to "Traditional Chinese", "es" to "Spanish", "fr" to "French", "de" to "German", "pt-br" to "Brazilian Portuguese", "it" to "Italian", "ru" to "Russian", "ar" to "Arabic", "hi" to "Hindi")[importLanguage] ?: importLanguage} chapters."
                             showAddSeries=false
                         } catch (e: Exception) {
-                            importError=e.message ?: "Couldn't import this MangaDex series."
+                            importError=e.message ?: "Couldn't import this manga link. This website may not have a compatible connector yet."
                         } finally { importing=false }
                     }
                 }) { Text("Import from link") }
@@ -469,6 +475,7 @@ private fun MangaCover(url: String, modifier: Modifier = Modifier) {
         if (bitmap != null) Image(bitmap!!.asImageBitmap(), contentDescription = "Manga cover", modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         else Box(contentAlignment = Alignment.Center) { Icon(Icons.Default.MenuBook, null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(30.dp)) }
     }
+    }
 }
 
 
@@ -509,9 +516,9 @@ private fun MangaDexChapterReaderScreen(
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
             IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Back to chapters") }
             Column(Modifier.weight(1f)) {
-                Text("MANGADEX", color = MaterialTheme.colorScheme.primary, fontSize = 10.sp, letterSpacing = 2.sp)
+                Text("SLIME READER", color = MaterialTheme.colorScheme.primary, fontSize = 10.sp, letterSpacing = 2.sp)
                 Text(chapter.title, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                Text((if (localPages) "Offline copy" else "MangaDex") + " • ${chapter.groupName.ifBlank { "Scanlation group" }}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                Text((if (localPages) "Offline copy" else "Online chapter") + " • ${chapter.groupName.ifBlank { "Scanlation group" }}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
             }
             if (pageCount > 0) Text("$pageCount pages", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
