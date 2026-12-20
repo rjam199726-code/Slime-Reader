@@ -80,7 +80,7 @@ fun SlimeReaderApp() {
     val context = LocalContext.current
     val window = (context as? Activity)?.window
     val database = remember { LibraryDatabase(context) }
-    var books by remember { mutableStateOf(database.getBooks().map { Book(it.id, it.name, Uri.parse(it.uri), it.format, it.coverUri, it.author, it.series, it.genre, it.publisher, it.readingStatus, it.progressPercent, it.lastReadAt) }) }
+    var books by remember { mutableStateOf(database.getBooks().map { Book(it.id, it.name, Uri.parse(it.uri), it.format, it.coverUri, it.author, it.series, it.genre, it.publisher, it.readingStatus, it.progressPercent, it.lastReadAt, it.manualOrder) }) }
     var collections by remember { mutableStateOf(database.getCollections()) }
     var activeCollectionId by remember { mutableStateOf<Long?>(null) }
     var showCollectionDialog by remember { mutableStateOf(false) }
