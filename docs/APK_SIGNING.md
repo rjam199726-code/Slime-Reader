@@ -9,7 +9,7 @@ Slime Reader APKs must keep the same application ID and signing key for Android 
 3. Run the command below, replacing the example passwords with your own strong passwords:
 
 ```powershell
-keytool -genkeypair -v -keystore slime-reader-release.jks -keyalg RSA -keysize 2048 -validity 10000 -alias slime-reader -storepass "REPLACE_WITH_A_STRONG_STORE_PASSWORD" -keypass "REPLACE_WITH_A_STRONG_KEY_PASSWORD" -dname "CN=Slime Reader, OU=Android, O=Slime Reader, L=Calumet City, ST=Illinois, C=US"
+keytool -genkeypair -v -keystore slime-reader-release.jks -storetype JKS -keyalg RSA -keysize 2048 -validity 10000 -alias slime-reader -storepass "REPLACE_WITH_A_STRONG_STORE_PASSWORD" -keypass "REPLACE_WITH_A_STRONG_KEY_PASSWORD" -dname "CN=Slime Reader, OU=Android, O=Slime Reader, L=Calumet City, ST=Illinois, C=US"
 ```
 
 4. Convert the keystore to Base64 and copy it:
