@@ -263,6 +263,42 @@ object MangaDexClient {
     }
 }
 
+/**
+ * Provider routing is deliberately separate from the bookshelf and reader.
+ * New connectors can implement this contract without changing those screens.
+ */
+interface MangaSourceConnector {
+    val sourceName: String
+    fun supports(host: String): Boolean
+    suspend fun importSeries(url: String, languageCode: String): MangaDexImport
+}
+
+private object MangaDexConnector : MangaSourceConnector {
+    override val sourceName = "MangaDex"
+    override fun supports(host: String): Boolean =
+        host == "mangadex.org" || host == "www.mangadex.org"
+    override suspend fun importSeries(url: String, languageCode: String): MangaDexImport =
+        MangaDexClient.importFromUrl(url, languageCode)
+}
+
+object MangaSourceRegistry {
+    private val connectors: List<MangaSourceConnector> = listOf(MangaDexConnector)
+
+    suspend fun importSeries(url: String, languageCode: String): MangaDexImport {
+        val uri = Uri.parse(url.trim())
+        require(uri.scheme == "https" || uri.scheme == "http") {
+            "Enter a complete website link beginning with https://."
+        }
+        val host = uri.host?.lowercase()
+            ?: throw IllegalArgumentException("That link does not contain a valid website address.")
+        val connector = connectors.firstOrNull { it.supports(host) }
+            ?: throw IllegalArgumentException(
+                "Slime Reader recognizes this as $host, but does not have a compatible connector for it yet. The link is valid; importing its chapters requires a source-specific integration."
+            )
+        return connector.importSeries(url.trim(), languageCode)
+    }
+}
+
 @Composable
 fun MangaLibraryScreen(database: MangaDatabase, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
@@ -420,7 +456,7 @@ fun MangaLibraryScreen(database: MangaDatabase, onBack: () -> Unit) {
                     importing=true; importError=null; importMessage=null
                     scope.launch {
                         try {
-                            val result=MangaDexClient.importFromUrl(importUrl, importLanguage)
+                            val result=MangaSourceRegistry.importSeries(importUrl, importLanguage)
                             val id=database.importMangaDex(result)
                             refreshSeries()
                             selected=database.getMangaSeries().firstOrNull { it.id==id }
