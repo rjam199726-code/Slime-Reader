@@ -221,7 +221,7 @@ fun SlimeReaderApp() {
                     }
                     Spacer(Modifier.height(6.dp))
                     Row(
-                        Modifier.fillMaxWidth(),
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.End
                     ) {
