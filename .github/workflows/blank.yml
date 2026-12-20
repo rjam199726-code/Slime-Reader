@@ -82,9 +82,20 @@ jobs:
           KEYSTORE="$RUNNER_TEMP/slime-reader-release.jks"
           printf '%s' "$SLIME_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE"
           test -s "$KEYSTORE"
+          # Prefer the configured alias, but recover automatically if the secret
+          # does not match the alias stored in the JKS file.
+          KEY_ALIAS="$SLIME_KEY_ALIAS"
+          if ! keytool -list -v -keystore "$KEYSTORE" -storepass "$SLIME_KEYSTORE_PASSWORD" 2>/dev/null | grep -Fq "Alias name: $KEY_ALIAS"; then
+            KEY_ALIAS="$(keytool -list -v -keystore "$KEYSTORE" -storepass "$SLIME_KEYSTORE_PASSWORD" 2>/dev/null | awk -F': ' '/Alias name:/ {alias=$2} /Entry type: PrivateKeyEntry/ {print alias; exit}')"
+          fi
+          if [ -z "$KEY_ALIAS" ]; then
+            echo "::error::No private-key alias was found in the supplied JKS keystore. Check the keystore file and password."
+            exit 1
+          fi
+          echo "Using the private-key alias found in the JKS keystore."
           echo "SLIME_KEYSTORE_PATH=$KEYSTORE" >> "$GITHUB_ENV"
           echo "SLIME_KEYSTORE_PASSWORD=$SLIME_KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
-          echo "SLIME_KEY_ALIAS=$SLIME_KEY_ALIAS" >> "$GITHUB_ENV"
+          echo "SLIME_KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
           echo "SLIME_KEY_PASSWORD=$SLIME_KEY_PASSWORD" >> "$GITHUB_ENV"
 
       - name: Build signed APK
