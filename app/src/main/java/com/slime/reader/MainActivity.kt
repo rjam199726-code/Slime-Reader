@@ -19,6 +19,9 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.compose.runtime.saveable.rememberSaveable
+import kotlinx.coroutines.launch
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
@@ -159,6 +162,24 @@ fun SlimeReaderApp() {
         }
     }
 
+    val coverScope = rememberCoroutineScope()
+    var coverBookId by rememberSaveable { mutableStateOf(-1L) }
+    val coverPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        val bookId = coverBookId
+        if (uri != null && bookId >= 0) coverScope.launch {
+            val cover = withContext(Dispatchers.IO) { CoverExtractor.saveCustomCover(context, bookId, uri) }
+            if (cover == null) {
+                Toast.makeText(context, "Could not use that image.", Toast.LENGTH_LONG).show()
+            } else {
+                val old = books.firstOrNull { it.id == bookId }?.coverUri
+                database.updateCover(bookId, cover.toString())
+                CoverExtractor.deleteCustomCover(context, old)
+                books = books.map { if (it.id == bookId) it.copy(coverUri = cover.toString()) else it }
+                editingBook = editingBook?.let { if (it.id == bookId) it.copy(coverUri = cover.toString()) else it }
+            }
+        }
+    }
+
     val backupExporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         uri?.let {
             try {
@@ -190,10 +211,15 @@ fun SlimeReaderApp() {
         Surface(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
             if (reorderMode) {
                 ManualBookSortScreen(
-                    books = books.sortedBy { it.manualOrder },
+                    books = books.filter { book ->
+                        (book.name.contains(query, ignoreCase = true) || book.author.contains(query, ignoreCase = true) || book.series.contains(query, ignoreCase = true) || book.genre.contains(query, ignoreCase = true)) &&
+                        (formatFilter == "All formats" || book.format.equals(formatFilter, ignoreCase = true)) &&
+                        (statusFilter == "All statuses" || book.readingStatus == statusFilter) &&
+                        (activeCollectionId == null || database.getBookCollectionIds(book.id).contains(activeCollectionId))
+                    }.sortedBy { it.manualOrder },
                     onBack = { reorderMode = false },
                     onSave = { orderedIds ->
-                        database.saveManualOrder(orderedIds)
+                        database.saveManualOrder(mergeOrder(books, orderedIds))
                         books = database.getBooks().map { row -> Book(row.id, row.name, Uri.parse(row.uri), row.format, row.coverUri, row.author, row.series, row.genre, row.publisher, row.readingStatus, row.progressPercent, row.lastReadAt, row.manualOrder) }
                     }
                 )
@@ -414,7 +440,7 @@ fun SlimeReaderApp() {
                             }
                         }
                     } else if (grid) {
-                        val canDrag = sortBy == "Manual" && !selectionMode && shown.size == books.size
+                        val canDrag = sortBy == "Manual" && !selectionMode
                         val gridBooks = remember(shown) { mutableStateListOf<Book>().apply { addAll(shown) } }
                         var dragging by remember { mutableStateOf(false) }
                         val haptic = LocalHapticFeedback.current
@@ -425,10 +451,14 @@ fun SlimeReaderApp() {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             }
                         }
+                        val saveOrder = rememberUpdatedState {
+                            database.saveManualOrder(mergeOrder(books, gridBooks.map { it.id }))
+                            books = database.getBooks().map { row -> Book(row.id, row.name, Uri.parse(row.uri), row.format, row.coverUri, row.author, row.series, row.genre, row.publisher, row.readingStatus, row.progressPercent, row.lastReadAt, row.manualOrder) }
+                        }
                         if (sortBy == "Manual") {
                             Text(
                                 if (canDrag) "Hold a book, then drag to move it."
-                                else "To move books, show all books and leave selection mode.",
+                                else "Leave selection mode to move books.",
                                 fontSize = 12.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(bottom = 6.dp)
@@ -452,8 +482,7 @@ fun SlimeReaderApp() {
                                                 onDragStarted = { dragging = true; haptic.performHapticFeedback(HapticFeedbackType.LongPress) },
                                                 onDragStopped = {
                                                     dragging = false
-                                                    database.saveManualOrder(gridBooks.map { it.id })
-                                                    books = database.getBooks().map { row -> Book(row.id, row.name, Uri.parse(row.uri), row.format, row.coverUri, row.author, row.series, row.genre, row.publisher, row.readingStatus, row.progressPercent, row.lastReadAt, row.manualOrder) }
+                                                    saveOrder.value()
                                                 }
                                             )
                                     )
@@ -612,7 +641,10 @@ fun SlimeReaderApp() {
             )
         }
         if (editingBook != null) {
-            BookMetadataDialog(editingBook!!, collections, database.getBookCollectionIds(editingBook!!.id), onDismiss = { editingBook = null }) { title, author, series, genre, publisher, readingStatus, collectionIds ->
+            BookMetadataDialog(editingBook!!, collections, database.getBookCollectionIds(editingBook!!.id), onDismiss = { editingBook = null }, onChangeCover = {
+                coverBookId = editingBook!!.id
+                coverPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            }) { title, author, series, genre, publisher, readingStatus, collectionIds ->
                 editingBook?.let { database.updateBookMetadata(it.id, title, author, series, genre, publisher); database.updateReadingStatus(it.id, readingStatus); database.setBookCollections(it.id, collectionIds) }
                 books = database.getBooks().map { row -> Book(row.id, row.name, Uri.parse(row.uri), row.format, row.coverUri, row.author, row.series, row.genre, row.publisher, row.readingStatus, row.progressPercent, row.lastReadAt, row.manualOrder) }
                 editingBook = null
@@ -1056,6 +1088,13 @@ fun PdfReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
     }
 }
 
+// Reorders the visible books within the places they already occupy, leaving hidden books where they are.
+private fun mergeOrder(all: List<Book>, visibleIds: List<Long>): List<Long> {
+    val visible = visibleIds.toHashSet()
+    val next = visibleIds.iterator()
+    return all.sortedBy { it.manualOrder }.map { if (it.id in visible) next.next() else it.id }
+}
+
 @Composable
 fun ManualBookSortScreen(
     books: List<Book>,
@@ -1072,7 +1111,8 @@ fun ManualBookSortScreen(
         }
     }
 
-    fun save() = onSave(ordered.map { it.id })
+    val latestSave = rememberUpdatedState { onSave(ordered.map { it.id }) }
+    fun save() = latestSave.value()
     fun move(bookId: Long, step: Int): Boolean {
         val from = ordered.indexOfFirst { it.id == bookId }
         val to = from + step
@@ -1119,7 +1159,7 @@ fun ManualBookSortScreen(
                             .graphicsLayer { scaleX = scale; scaleY = scale }
                             .longPressDraggableHandle(
                                 onDragStarted = { haptic.performHapticFeedback(HapticFeedbackType.LongPress) },
-                                onDragStopped = { save() }
+                                onDragStopped = { latestSave.value() }
                             )
                             .semantics(mergeDescendants = true) {
                                 customActions = listOf(
@@ -1233,7 +1273,7 @@ private fun scanBookFolder(context: android.content.Context, tree: Uri): List<Ur
     return found
 }
 @Composable
-fun BookMetadataDialog(book: Book, collections: List<CollectionRecord>, initialCollectionIds: Set<Long>, onDismiss: () -> Unit, onSave: (String, String, String, String, String, String, Set<Long>) -> Unit) {
+fun BookMetadataDialog(book: Book, collections: List<CollectionRecord>, initialCollectionIds: Set<Long>, onDismiss: () -> Unit, onChangeCover: () -> Unit, onSave: (String, String, String, String, String, String, Set<Long>) -> Unit) {
     var title by remember(book.id) { mutableStateOf(book.name) }
     var author by remember(book.id) { mutableStateOf(book.author) }
     var series by remember(book.id) { mutableStateOf(book.series) }
@@ -1247,6 +1287,12 @@ fun BookMetadataDialog(book: Book, collections: List<CollectionRecord>, initialC
         title = { Text("Edit book details") },
         text = {
             Column(Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                BookCover(book, Modifier.size(84.dp, 116.dp).align(Alignment.CenterHorizontally))
+                TextButton(onClick = onChangeCover, modifier = Modifier.align(Alignment.CenterHorizontally)) {
+                    Icon(Icons.Default.Image, null)
+                    Spacer(Modifier.width(6.dp))
+                    Text("Change cover")
+                }
                 OutlinedTextField(title, { title = it }, label = { Text("Title") }, singleLine = true)
                 OutlinedTextField(author, { author = it }, label = { Text("Author") }, singleLine = true)
                 OutlinedTextField(series, { series = it }, label = { Text("Series") }, singleLine = true)

@@ -124,6 +124,11 @@ class LibraryDatabase(private val appContext: Context) : SQLiteOpenHelper(appCon
         writableDatabase.insertWithOnConflict("book_collections", null, values, SQLiteDatabase.CONFLICT_IGNORE)
     }
 
+    fun updateCover(bookId: Long, coverUri: String) {
+        val values = ContentValues().apply { put("cover_uri", coverUri) }
+        writableDatabase.update("books", values, "id = ?", arrayOf(bookId.toString()))
+    }
+
     fun saveManualOrder(bookIds: List<Long>) {
         val db = writableDatabase
         db.beginTransaction()

@@ -2,8 +2,11 @@ package com.slime.reader
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
 import android.graphics.pdf.PdfRenderer
 import android.net.Uri
+import android.os.Build
 import java.io.File
 import java.util.zip.ZipFile
 
@@ -30,6 +33,34 @@ object CoverExtractor {
             else -> null
         }
         } catch (_: Exception) { null }
+    }
+
+    // Copies a gallery image into app storage so the cover survives cache clearing and lost photo access.
+    fun saveCustomCover(context: Context, bookId: Long, image: Uri): Uri? {
+        return try {
+            val bitmap = if (Build.VERSION.SDK_INT >= 28) {
+                ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, image)) { decoder, info, _ ->
+                    decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                    val scale = minOf(900f / info.size.width, 1200f / info.size.height, 1f)
+                    decoder.setTargetSize((info.size.width * scale).toInt().coerceAtLeast(1), (info.size.height * scale).toInt().coerceAtLeast(1))
+                }
+            } else {
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                context.contentResolver.openInputStream(image)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+                var sample = 1
+                while (bounds.outWidth / sample > 1200 || bounds.outHeight / sample > 1600) sample *= 2
+                val options = BitmapFactory.Options().apply { inSampleSize = sample }
+                context.contentResolver.openInputStream(image)?.use { BitmapFactory.decodeStream(it, null, options) }
+            } ?: return null
+            val output = File(context.filesDir, "custom_cover_${bookId}_${System.currentTimeMillis()}.jpg")
+            output.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+            Uri.fromFile(output)
+        } catch (_: Exception) { null }
+    }
+
+    fun deleteCustomCover(context: Context, coverUri: String?) {
+        val file = File(Uri.parse(coverUri ?: return).path ?: return)
+        if (file.parentFile == context.filesDir && file.name.startsWith("custom_cover_")) file.delete()
     }
 
     private fun extractEpub(context: Context, uri: Uri, output: File): Uri? {
