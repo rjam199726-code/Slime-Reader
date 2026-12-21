@@ -16,10 +16,13 @@ import android.app.Activity
 import androidx.fragment.app.FragmentActivity
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -49,6 +52,12 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.foundation.Image
 import androidx.compose.ui.layout.ContentScale
@@ -184,8 +193,6 @@ fun SlimeReaderApp() {
                     onSave = { orderedIds ->
                         database.saveManualOrder(orderedIds)
                         books = database.getBooks().map { row -> Book(row.id, row.name, Uri.parse(row.uri), row.format, row.coverUri, row.author, row.series, row.genre, row.publisher, row.readingStatus, row.progressPercent, row.lastReadAt, row.manualOrder) }
-                        sortBy = "Manual"
-                        reorderMode = false
                     }
                 )
             } else if (showMangaLibrary) {
@@ -284,7 +291,7 @@ fun SlimeReaderApp() {
                             TextButton(onClick = { showSortMenu = true }) { Icon(Icons.Default.Sort, null); Text(sortBy) }
                             DropdownMenu(expanded = showSortMenu, onDismissRequest = { showSortMenu = false }) {
                                 listOf("Recently added", "Title", "Author", "Series", "Manual").forEach { option ->
-                                    DropdownMenuItem(text = { Text(option) }, onClick = { showSortMenu = false; if (option == "Manual") { database.saveManualOrder(books.sortedBy { it.manualOrder }.map { it.id }); reorderMode = true } else sortBy = option })
+                                    DropdownMenuItem(text = { Text(option) }, onClick = { showSortMenu = false; if (option == "Manual") { sortBy = "Manual"; reorderMode = true } else sortBy = option })
                                 }
                             }
                         }
@@ -346,16 +353,6 @@ fun SlimeReaderApp() {
                         books = database.getBooks().map { row -> Book(row.id, row.name, Uri.parse(row.uri), row.format, row.coverUri, row.author, row.series, row.genre, row.publisher, row.readingStatus, row.progressPercent, row.lastReadAt, row.manualOrder) }
                         sortBy = "Manual"
                     }
-                    fun moveBookById(bookId: Long, direction: Int) {
-                        val ordered = books.sortedBy { it.manualOrder }.toMutableList()
-                        val from = ordered.indexOfFirst { it.id == bookId }
-                        val to = from + direction
-                        if (from < 0 || to !in ordered.indices) return
-                        val moving = ordered.removeAt(from)
-                        ordered.add(to, moving)
-                        database.saveManualOrder(ordered.map { it.id })
-                        books = database.getBooks().map { row -> Book(row.id, row.name, Uri.parse(row.uri), row.format, row.coverUri, row.author, row.series, row.genre, row.publisher, row.readingStatus, row.progressPercent, row.lastReadAt, row.manualOrder) }
-                    }
                     if (selectionMode) {
                         Surface(
                             modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
@@ -407,7 +404,6 @@ fun SlimeReaderApp() {
                     } else if (grid) {
                         LazyVerticalGrid(columns = GridCells.Fixed(2), contentPadding = PaddingValues(bottom = 24.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             items(shown, key = { it.id }) { book ->
-                                val index = shown.indexOfFirst { it.id == book.id }
                                 Box {
                                 BookCard(
                                     book,
@@ -415,12 +411,7 @@ fun SlimeReaderApp() {
                                     onEdit = { editingBook = book },
                                     selectionMode = selectionMode,
                                     isSelected = book.id in selectedBookIds,
-                                    onToggleSelection = { selectedBookIds = if (book.id in selectedBookIds) selectedBookIds - book.id else selectedBookIds + book.id },
-                                    showReorder = sortBy == "Manual" && shown.size == books.size,
-                                    onMoveUp = { if (index > 0) { val ids = shown.map { it.id }.toMutableList(); val tmp = ids[index - 1]; ids[index - 1] = ids[index]; ids[index] = tmp; database.saveManualOrder(ids); books = database.getBooks().map { row -> Book(row.id, row.name, Uri.parse(row.uri), row.format, row.coverUri, row.author, row.series, row.genre, row.publisher, row.readingStatus, row.progressPercent, row.lastReadAt, row.manualOrder) } } },
-                                    onMoveDown = { if (index < shown.lastIndex) { val ids = shown.map { it.id }.toMutableList(); val tmp = ids[index + 1]; ids[index + 1] = ids[index]; ids[index] = tmp; database.saveManualOrder(ids); books = database.getBooks().map { row -> Book(row.id, row.name, Uri.parse(row.uri), row.format, row.coverUri, row.author, row.series, row.genre, row.publisher, row.readingStatus, row.progressPercent, row.lastReadAt, row.manualOrder) } } },
-                                    canMoveUp = index > 0,
-                                    canMoveDown = index < shown.lastIndex
+                                    onToggleSelection = { selectedBookIds = if (book.id in selectedBookIds) selectedBookIds - book.id else selectedBookIds + book.id }
                                 )
                                 }
                             }
@@ -428,7 +419,6 @@ fun SlimeReaderApp() {
                     } else {
                         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
                             items(shown, key = { it.id }) { book ->
-                                val indexOfBook = shown.indexOfFirst { it.id == book.id }
                                 ListItem(
                                     headlineContent = { Text(book.name, maxLines = 2) },
                                     supportingContent = { Column { Text(listOf(book.author, book.series, book.format, book.readingStatus).filter { it.isNotBlank() }.joinToString(" • ")); if (book.progressPercent > 0) { LinearProgressIndicator(progress = { book.progressPercent / 100f }, modifier = Modifier.fillMaxWidth().padding(top = 5.dp)); Text("${book.progressPercent}% read", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) } } },
@@ -440,10 +430,6 @@ fun SlimeReaderApp() {
                                     },
                                     trailingContent = {
                                         Row(verticalAlignment = Alignment.CenterVertically) {
-                                            if (sortBy == "Manual" && shown.size == books.size) {
-                                                IconButton(onClick = { if (indexOfBook > 0) { val ids = shown.map { it.id }.toMutableList(); val t = ids[indexOfBook - 1]; ids[indexOfBook - 1] = ids[indexOfBook]; ids[indexOfBook] = t; database.saveManualOrder(ids); books = database.getBooks().map { row -> Book(row.id, row.name, Uri.parse(row.uri), row.format, row.coverUri, row.author, row.series, row.genre, row.publisher, row.readingStatus, row.progressPercent, row.lastReadAt, row.manualOrder) } } }, enabled = indexOfBook > 0) { Icon(Icons.Default.KeyboardArrowUp, "Move up") }
-                                                IconButton(onClick = { if (indexOfBook < shown.lastIndex) { val ids = shown.map { it.id }.toMutableList(); val t = ids[indexOfBook + 1]; ids[indexOfBook + 1] = ids[indexOfBook]; ids[indexOfBook] = t; database.saveManualOrder(ids); books = database.getBooks().map { row -> Book(row.id, row.name, Uri.parse(row.uri), row.format, row.coverUri, row.author, row.series, row.genre, row.publisher, row.readingStatus, row.progressPercent, row.lastReadAt, row.manualOrder) } } }, enabled = indexOfBook < shown.lastIndex) { Icon(Icons.Default.KeyboardArrowDown, "Move down") }
-                                            }
                                             IconButton(onClick = { editingBook = book }) { Icon(Icons.Default.Edit, "Edit book details") }
                                         }
                                     },
@@ -1033,66 +1019,77 @@ fun ManualBookSortScreen(
     onSave: (List<Long>) -> Unit
 ) {
     val ordered = remember(books) { mutableStateListOf<Book>().apply { addAll(books) } }
+    val haptic = LocalHapticFeedback.current
     val lazyListState = rememberLazyListState()
     val reorderableState = rememberReorderableLazyListState(lazyListState) { from, to ->
-        val fromIndex = from.index
-        val toIndex = to.index
-        if (fromIndex in ordered.indices && toIndex in ordered.indices && fromIndex != toIndex) {
-            val movedBook = ordered.removeAt(fromIndex)
-            ordered.add(toIndex, movedBook)
+        if (from.index in ordered.indices && to.index in ordered.indices) {
+            ordered.add(to.index, ordered.removeAt(from.index))
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         }
     }
 
+    fun save() = onSave(ordered.map { it.id })
+    fun move(bookId: Long, step: Int): Boolean {
+        val from = ordered.indexOfFirst { it.id == bookId }
+        val to = from + step
+        if (from < 0 || to !in ordered.indices) return false
+        ordered.add(to, ordered.removeAt(from))
+        save()
+        return true
+    }
+
+    BackHandler(onBack = onBack)
+
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         Row(
-            Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 8.dp),
+            Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Back") }
             Column(Modifier.weight(1f)) {
                 Text("Rearrange books", fontSize = 22.sp, fontWeight = FontWeight.Bold)
                 Text(
-                    "Touch and hold any book, then drag it into place.",
+                    "Hold a book, then drag. Changes save automatically.",
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            TextButton(onClick = { onSave(ordered.map { it.id }) }) { Text("Save") }
+            TextButton(onClick = onBack) { Text("Done") }
         }
-        Text(
-            "Your order is kept when you tap Save.",
-            modifier = Modifier.padding(bottom = 10.dp),
-            fontSize = 12.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
         LazyColumn(
             state = lazyListState,
-            verticalArrangement = Arrangement.spacedBy(7.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
             contentPadding = PaddingValues(bottom = 24.dp)
         ) {
             items(ordered, key = { it.id }) { book ->
-                val index = ordered.indexOfFirst { it.id == book.id }
                 ReorderableItem(reorderableState, key = book.id) { isDragging ->
+                    val elevation by animateDpAsState(if (isDragging) 8.dp else 0.dp, label = "lift")
+                    val scale by animateFloatAsState(if (isDragging) 1.03f else 1f, label = "scale")
                     Surface(
                         color = if (isDragging) MaterialTheme.colorScheme.primaryContainer
-                            else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                            else MaterialTheme.colorScheme.surfaceVariant,
                         shape = RoundedCornerShape(14.dp),
-                        tonalElevation = if (isDragging) 5.dp else 0.dp,
-                        modifier = Modifier.fillMaxWidth().longPressDraggableHandle()
+                        shadowElevation = elevation,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .graphicsLayer { scaleX = scale; scaleY = scale }
+                            .longPressDraggableHandle(
+                                onDragStarted = { haptic.performHapticFeedback(HapticFeedbackType.LongPress) },
+                                onDragStopped = { save() }
+                            )
+                            .semantics(mergeDescendants = true) {
+                                customActions = listOf(
+                                    CustomAccessibilityAction("Move up") { move(book.id, -1) },
+                                    CustomAccessibilityAction("Move down") { move(book.id, 1) }
+                                )
+                            }
                     ) {
                         Row(
-                            Modifier.height(82.dp).padding(horizontal = 6.dp),
+                            Modifier.height(82.dp).padding(horizontal = 12.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(
-                                Icons.Default.DragIndicator,
-                                contentDescription = "Touch and hold to drag",
-                                tint = if (isDragging) MaterialTheme.colorScheme.primary
-                                    else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(42.dp).padding(6.dp)
-                            )
                             BookCover(book, Modifier.size(42.dp, 58.dp))
-                            Spacer(Modifier.width(10.dp))
+                            Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(book.name, maxLines = 2, fontWeight = FontWeight.SemiBold)
                                 Text(
@@ -1102,34 +1099,10 @@ fun ManualBookSortScreen(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                IconButton(
-                                    onClick = {
-                                        if (index > 0) {
-                                            val moved = ordered.removeAt(index)
-                                            ordered.add(index - 1, moved)
-                                        }
-                                    },
-                                    enabled = index > 0,
-                                    modifier = Modifier.size(36.dp)
-                                ) { Icon(Icons.Default.KeyboardArrowUp, "Move up") }
-                                IconButton(
-                                    onClick = {
-                                        if (index < ordered.lastIndex) {
-                                            val moved = ordered.removeAt(index)
-                                            ordered.add(index + 1, moved)
-                                        }
-                                    },
-                                    enabled = index < ordered.lastIndex,
-                                    modifier = Modifier.size(36.dp)
-                                ) { Icon(Icons.Default.KeyboardArrowDown, "Move down") }
-                            }
-                            Text(
-                                "${index + 1}",
-                                fontWeight = FontWeight.Bold,
-                                color = if (isDragging) MaterialTheme.colorScheme.primary
-                                    else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(start = 3.dp)
+                            Icon(
+                                Icons.Default.DragHandle,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
@@ -1146,12 +1119,7 @@ fun BookCard(
     onEdit: () -> Unit,
     selectionMode: Boolean = false,
     isSelected: Boolean = false,
-    onToggleSelection: () -> Unit = {},
-    showReorder: Boolean = false,
-    onMoveUp: () -> Unit = {},
-    onMoveDown: () -> Unit = {},
-    canMoveUp: Boolean = false,
-    canMoveDown: Boolean = false
+    onToggleSelection: () -> Unit = {}
 ) {
     Card(onClick = onClick, shape = RoundedCornerShape(18.dp), border = if (isSelected) androidx.compose.foundation.BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null) {
         Column(Modifier.fillMaxWidth().padding(12.dp)) {
@@ -1172,10 +1140,6 @@ fun BookCard(
             Text(book.readingStatus, color = MaterialTheme.colorScheme.primary, fontSize = 11.sp, maxLines = 1)
             if (book.progressPercent > 0) { LinearProgressIndicator(progress = { book.progressPercent / 100f }, modifier = Modifier.fillMaxWidth()); Text("${book.progressPercent}% read", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-                if (showReorder) {
-                    IconButton(onClick = onMoveUp, enabled = canMoveUp) { Icon(Icons.Default.KeyboardArrowUp, "Move book up") }
-                    IconButton(onClick = onMoveDown, enabled = canMoveDown) { Icon(Icons.Default.KeyboardArrowDown, "Move book down") }
-                }
                 IconButton(onClick = onEdit) { Icon(Icons.Default.Edit, "Edit book details") }
             }
         }
