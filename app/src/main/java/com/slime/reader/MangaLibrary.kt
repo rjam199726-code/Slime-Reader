@@ -19,6 +19,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.MenuBook
+import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -29,6 +30,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.ui.input.pointer.pointerInput
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -637,6 +641,22 @@ private fun MangaDexChapterReaderScreen(
     var localPages by remember(chapter.id) { mutableStateOf(false) }
     var showPageMeter by remember { mutableStateOf(true) }
     val pageListState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val pagedMode = PageTurn.mangaMode != "scroll"
+    val rightToLeft = PageTurn.mangaMode == "rtl"
+    val pagerState = androidx.compose.foundation.pager.rememberPagerState { pages.size }
+    val turnScope = rememberCoroutineScope()
+    var showPageTurn by remember { mutableStateOf(false) }
+    if (showPageTurn) PageTurnDialog { showPageTurn = false }
+    VolumeKeyPaging { forward ->
+        turnScope.launch {
+            if (pagedMode) {
+                val target = pagerState.currentPage + if (forward) 1 else -1
+                if (target in 0 until pages.size) pagerState.animateScrollToPage(target)
+            } else {
+                pageListState.animateScrollBy((if (forward) 1f else -1f) * pageListState.layoutInfo.viewportSize.height * 0.9f)
+            }
+        }
+    }
     val externalChapter = !chapter.sourceUrl.contains("mangadex.org/chapter/") && chapter.localPath.isBlank()
     LaunchedEffect(chapter.id, chapter.localPath) {
         loading = true
@@ -673,6 +693,7 @@ private fun MangaDexChapterReaderScreen(
                 Text(chapter.title, fontWeight = FontWeight.SemiBold, maxLines = 1)
                 Text((if (localPages) "Offline copy" else "Online chapter") + " • ${chapter.groupName.ifBlank { "Scanlation group" }}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
             }
+            IconButton(onClick = { showPageTurn = true }) { Icon(Icons.Default.TouchApp, "Page turning") }
             if (pageCount > 0) TextButton(onClick = { showPageMeter = !showPageMeter }) { Text(if (showPageMeter) "Hide" else "Show") }
         }
         HorizontalDivider()
@@ -697,6 +718,24 @@ private fun MangaDexChapterReaderScreen(
                     Button(onClick = onBack) { Text("Back to chapters") }
                 }
             }
+            pagedMode -> androidx.compose.foundation.pager.HorizontalPager(
+                state = pagerState,
+                reverseLayout = rightToLeft,
+                modifier = Modifier.weight(1f).fillMaxWidth().pointerInput(rightToLeft, pages.size) {
+                    detectTapGestures { tap ->
+                        val side = PageTurn.tapSide(tap.x, size.width.toFloat())
+                        if (side == 0) return@detectTapGestures
+                        // Right-to-left manga goes forward when the left side is tapped.
+                        val forward = (side > 0) != rightToLeft
+                        val target = pagerState.currentPage + if (forward) 1 else -1
+                        if (target in 0 until pages.size) turnScope.launch { pagerState.animateScrollToPage(target) }
+                    }
+                }
+            ) { index ->
+                Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), contentAlignment = Alignment.Center) {
+                    MangaDexPageImage(url = pages[index], pageNumber = index + 1, localFile = localPages)
+                }
+            }
             else -> LazyColumn(
                 state = pageListState,
                 modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -708,7 +747,9 @@ private fun MangaDexChapterReaderScreen(
                 }
             }
         }
-        if (showPageMeter && !loading && error == null && pages.isNotEmpty()) MangaPageMeter(pageListState, pages.size)
+        if (showPageMeter && !loading && error == null && pages.isNotEmpty()) {
+            if (pagedMode) PageMeter(pagerState.currentPage + 1, pages.size) else MangaPageMeter(pageListState, pages.size)
+        }
     }
 }
 

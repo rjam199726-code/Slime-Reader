@@ -11,6 +11,8 @@ import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -310,6 +312,8 @@ fun EpubReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
     var alignment by remember(book.id) { mutableStateOf(readerSettings.epubAlignment) }
     var verticalText by remember(book.id) { mutableStateOf(readerSettings.epubVerticalText) }
     var showAppearance by remember(book.id) { mutableStateOf(false) }
+    var showPageTurn by remember(book.id) { mutableStateOf(false) }
+    if (showPageTurn) PageTurnDialog { showPageTurn = false }
     var showAnnotations by remember(book.id) { mutableStateOf(false) }
     var showVocabulary by remember(book.id) { mutableStateOf(false) }
     var showTranslation by remember(book.id) { mutableStateOf(false) }
@@ -345,6 +349,22 @@ fun EpubReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
     }
 
     var navigator by remember(book.id) { mutableStateOf<EpubNavigatorFragment?>(null) }
+    VolumeKeyPaging { forward -> navigator?.let { if (forward) it.goForward() else it.goBackward() } }
+    LaunchedEffect(navigator) {
+        val reader = navigator ?: return@LaunchedEffect
+        val taps = object : org.readium.r2.navigator.input.InputListener {
+            override fun onTap(event: org.readium.r2.navigator.input.TapEvent): Boolean {
+                if (!PageTurn.tapZones) return false
+                val side = PageTurn.tapSide(event.point.x, reader.publicationView.width.toFloat())
+                if (side == 0) return false
+                val rightToLeft = reader.overflow.value.readingProgression == org.readium.r2.shared.publication.ReadingProgression.RTL
+                // Tapping the right side normally goes forward, except in right-to-left text.
+                val forward = (side > 0) != rightToLeft != PageTurn.reverseTaps
+                return if (forward) reader.goForward() else reader.goBackward()
+            }
+        }
+        reader.addInputListener(taps)
+    }
     val readerScope = rememberCoroutineScope()
     var currentLocator by remember(book.id) { mutableStateOf<Locator?>(null) }
     var showContents by remember(book.id) { mutableStateOf(false) }
@@ -634,7 +654,7 @@ fun EpubReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
             onDismissRequest = { showAppearance = false },
             title = { Text("EPUB reading appearance") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Font size: ${(fontSize * 100).toInt()}%")
                     Slider(value = fontSize, onValueChange = {
                         fontSize = it
@@ -675,6 +695,7 @@ fun EpubReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
                         TextButton(onClick = { alignment = "start"; readerSettings.epubAlignment = alignment }) { Text("Left") }
                         TextButton(onClick = { alignment = "justify"; readerSettings.epubAlignment = alignment }) { Text("Justified") }
                     }
+                    TextButton(onClick = { showAppearance = false; showPageTurn = true }) { Text("Page turning…") }
                 }
             },
             confirmButton = { TextButton(onClick = { showAppearance = false }) { Text("Done") } }

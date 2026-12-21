@@ -60,6 +60,8 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -97,8 +99,22 @@ class MainActivity : FragmentActivity() {
         supportFragmentManager.fragments.filterIsInstance<EpubNavigatorFragment>().forEach {
             supportFragmentManager.beginTransaction().remove(it).commitNow()
         }
+        PageTurn.init(this)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         setContent { SlimeReaderApp() }
+    }
+
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        val code = event.keyCode
+        val handler = PageTurn.keyHandler
+        if (PageTurn.volumeKeys && handler != null &&
+            (code == android.view.KeyEvent.KEYCODE_VOLUME_DOWN || code == android.view.KeyEvent.KEYCODE_VOLUME_UP)) {
+            if (event.action == android.view.KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                handler(code == android.view.KeyEvent.KEYCODE_VOLUME_DOWN)
+            }
+            return true
+        }
+        return super.dispatchKeyEvent(event)
     }
 }
 
@@ -791,6 +807,8 @@ fun TxtReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
     val readerSettings = remember { ReaderSettings(context) }
     var fontSize by remember(book.id) { mutableIntStateOf(readerSettings.txtFontSize) }
     var showAppearance by remember { mutableStateOf(false) }
+    var showPageTurn by remember { mutableStateOf(false) }
+    if (showPageTurn) PageTurnDialog { showPageTurn = false }
     var showAnnotations by remember { mutableStateOf(false) }
     var showVocabulary by remember { mutableStateOf(false) }
     var showTranslation by remember { mutableStateOf(false) }
@@ -798,6 +816,10 @@ fun TxtReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
     var translationSelection by remember { mutableStateOf("") }
     var highlightRevision by remember(book.id) { mutableIntStateOf(0) }
     var viewportHeight by remember { mutableIntStateOf(0) }
+    val txtScope = rememberCoroutineScope()
+    VolumeKeyPaging { forward ->
+        txtScope.launch { scrollState.animateScrollBy((if (forward) 1f else -1f) * viewportHeight * 0.9f) }
+    }
     var fontFamily by remember { mutableStateOf(readerSettings.txtFontFamily) }
     var canvas by remember { mutableStateOf(readerSettings.txtCanvas) }
     var lineSpacing by remember { mutableIntStateOf(readerSettings.txtLineSpacing) }
@@ -963,7 +985,7 @@ fun TxtReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
             onDismissRequest = { showAppearance = false },
             title = { Text("Reading appearance") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Font")
                     Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                         TextButton(onClick = { fontFamily = "serif"; readerSettings.txtFontFamily = fontFamily }) { Text("Serif") }
@@ -987,6 +1009,7 @@ fun TxtReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
                         TextButton(onClick = { alignment = "start"; readerSettings.txtAlignment = alignment }) { Text("Left") }
                         TextButton(onClick = { alignment = "justify"; readerSettings.txtAlignment = alignment }) { Text("Justified") }
                     }
+                    TextButton(onClick = { showAppearance = false; showPageTurn = true }) { Text("Page turning…") }
                 }
             },
             confirmButton = { TextButton(onClick = { showAppearance = false }) { Text("Done") } }
@@ -1029,6 +1052,7 @@ fun PdfReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
     var pageIndex by remember(book.id) { mutableIntStateOf(database.getProgress(book.id)) }
     var retry by remember { mutableIntStateOf(0) }
     var showPageJump by remember { mutableStateOf(false) }
+    var showPageTurn by remember { mutableStateOf(false) }
     var showAnnotations by remember { mutableStateOf(false) }
     var showVocabulary by remember { mutableStateOf(false) }
     var showReaderToolbar by remember(book.id) { mutableStateOf(true) }
@@ -1080,6 +1104,12 @@ fun PdfReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
         if (count > 0) database.saveBookProgress(book.id, ((pageIndex + 1) * 100f / count).toInt())
     }
 
+    fun turnPdfPage(forward: Boolean) {
+        val count = pageResult?.pageCount ?: 0
+        if (forward && pageIndex < count - 1) pageIndex++ else if (!forward && pageIndex > 0) pageIndex--
+    }
+    VolumeKeyPaging { forward -> turnPdfPage(forward) }
+    if (showPageTurn) PageTurnDialog { showPageTurn = false }
     Column(Modifier.fillMaxSize()) {
         if (showReaderToolbar) Surface(shadowElevation = 2.dp) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1087,6 +1117,7 @@ fun PdfReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
                 Text(book.name, Modifier.weight(1f), maxLines = 1, fontWeight = FontWeight.SemiBold)
                 IconButton(onClick = { showAnnotations = true }) { Icon(Icons.Default.Bookmarks, "Highlights, bookmarks and notes") }
                 IconButton(onClick = { showVocabulary = true }) { Icon(Icons.Default.Translate, "Vocabulary and translations") }
+                IconButton(onClick = { showPageTurn = true }) { Icon(Icons.Default.TouchApp, "Page turning") }
                 IconButton(onClick = {
                     inverted = !inverted
                     pdfPreferences.edit().putBoolean("inverted", inverted).apply()
@@ -1109,6 +1140,13 @@ fun PdfReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
             else -> {
                 Box(
                     Modifier.weight(1f).fillMaxWidth().background(if (inverted) Color.Black else Color(0xFF454047))
+                        .pointerInput(book.id) {
+                            detectTapGestures { tap ->
+                                if (!PageTurn.tapZones) return@detectTapGestures
+                                val side = PageTurn.tapSide(tap.x, size.width.toFloat())
+                                if (side != 0) turnPdfPage((side > 0) != PageTurn.reverseTaps)
+                            }
+                        }
                         .pointerInput(book.id) {
                             var distance = 0f
                             detectHorizontalDragGestures(
