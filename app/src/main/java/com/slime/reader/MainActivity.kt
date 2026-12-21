@@ -57,6 +57,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -1024,7 +1026,12 @@ fun PdfReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
     var showVocabulary by remember { mutableStateOf(false) }
     var showReaderToolbar by remember(book.id) { mutableStateOf(true) }
     var requestedPage by remember(book.id) { mutableStateOf("") }
-    val pageResult by produceState<PdfPageResult?>(null, book.id, pageIndex, retry) {
+    // Draw pages at the exact pixel width they're shown at (screen minus the 8dp side margins).
+    val metrics = context.resources.displayMetrics
+    val targetWidth = (metrics.widthPixels - 16 * metrics.density).toInt().coerceAtLeast(1)
+    val pageScroll = rememberScrollState()
+    LaunchedEffect(pageIndex) { pageScroll.scrollTo(0) }
+    val pageResult by produceState<PdfPageResult?>(null, book.id, pageIndex, retry, targetWidth) {
         value = withContext(Dispatchers.IO) {
             try {
                 val descriptor = context.contentResolver.openFileDescriptor(book.uri, "r")
@@ -1036,12 +1043,15 @@ fun PdfReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
                         } else {
                             val safePage = pageIndex.coerceIn(0, renderer.pageCount - 1)
                             renderer.openPage(safePage).use { page ->
-                                val scale = minOf(1f, 1800f / page.width.toFloat())
+                                // PDF page sizes are in points, far smaller than screen pixels, so scale up.
+                                // The height limit keeps very tall pages from running out of memory.
+                                val scale = minOf(targetWidth / page.width.toFloat(), 4096f / page.height)
                                 val bitmap = Bitmap.createBitmap(
                                     (page.width * scale).toInt().coerceAtLeast(1),
                                     (page.height * scale).toInt().coerceAtLeast(1),
                                     Bitmap.Config.ARGB_8888
                                 )
+                                bitmap.eraseColor(android.graphics.Color.WHITE)
                                 page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
                                 PdfPageResult(bitmap, renderer.pageCount)
                             }
@@ -1084,7 +1094,23 @@ fun PdfReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
             }
             else -> {
                 Box(
-                    Modifier.weight(1f).fillMaxWidth().background(Color(0xFF454047)).verticalScroll(rememberScrollState()),
+                    Modifier.weight(1f).fillMaxWidth().background(Color(0xFF454047))
+                        .pointerInput(book.id) {
+                            var distance = 0f
+                            detectHorizontalDragGestures(
+                                onDragStart = { distance = 0f },
+                                onDragEnd = {
+                                    val count = pageResult?.pageCount ?: 0
+                                    val threshold = 60.dp.toPx()
+                                    if (distance < -threshold && pageIndex < count - 1) pageIndex++
+                                    else if (distance > threshold && pageIndex > 0) pageIndex--
+                                }
+                            ) { change, amount ->
+                                change.consume()
+                                distance += amount
+                            }
+                        }
+                        .verticalScroll(pageScroll),
                     contentAlignment = Alignment.TopCenter
                 ) {
                     pageResult!!.bitmap?.let { bitmap ->

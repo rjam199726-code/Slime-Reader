@@ -87,6 +87,10 @@ import org.readium.r2.shared.publication.Publication
 import org.readium.r2.shared.publication.services.positions
 import org.readium.r2.shared.util.asset.AssetRetriever
 import org.readium.r2.shared.util.getOrElse
+import org.readium.r2.shared.util.Try
+import org.readium.r2.shared.util.resource.Resource
+import org.readium.r2.shared.util.resource.TransformingContainer
+import org.readium.r2.shared.util.resource.map
 import org.readium.r2.shared.util.http.DefaultHttpClient
 import org.readium.r2.shared.util.toAbsoluteUrl
 import org.readium.r2.streamer.PublicationOpener
@@ -115,6 +119,30 @@ private const val SCREEN_PAGE_SCRIPT =
         "var ready=document.readyState==='complete'&&document.fonts.status==='loaded'&&" +
         "Array.prototype.every.call(document.images,function(i){return i.complete;});" +
         "return [page,total,ready,location.pathname];})();"
+
+// Readium adds its own style attribute to <html> without merging. A book that already has one there
+// ends up with two, which is an XML error. This moves the book's styling into a <style> block.
+// ISO-8859-1 keeps every byte unchanged, whatever ASCII-compatible encoding the book uses.
+private val rootTag = Regex("<html\\b[^>]*>")
+private val styleAttribute = Regex("""\sstyle\s*=\s*("[^"]*"|'[^']*')""")
+
+private fun moveRootStyle(path: String, resource: Resource): Resource {
+    val name = path.substringBefore('#').lowercase()
+    if (!(name.endsWith(".xhtml") || name.endsWith(".html") || name.endsWith(".htm"))) return resource
+    return resource.map { bytes ->
+        val text = String(bytes, Charsets.ISO_8859_1)
+        val tag = rootTag.find(text)
+        val style = tag?.let { styleAttribute.find(it.value) }
+        if (tag == null || style == null) {
+            Try.success(bytes)
+        } else {
+            val css = style.groupValues[1].drop(1).dropLast(1)
+            val fixed = text.replaceRange(tag.range, tag.value.removeRange(style.range))
+                .replaceFirst("</head>", "<style type=\"text/css\">html { $css }</style></head>")
+            Try.success(fixed.toByteArray(Charsets.ISO_8859_1))
+        }
+    }
+}
 
 private const val UNCOUNTED = -1
 
@@ -297,7 +325,9 @@ fun EpubReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
                 val asset = assetRetriever.retrieve(url)
                     .getOrElse { throw IllegalStateException(it.message) }
                 val opener = PublicationOpener(DefaultPublicationParser(context, httpClient, assetRetriever, null))
-                val publication = opener.open(asset, allowUserInteraction = false)
+                val publication = opener.open(asset, allowUserInteraction = false, onCreatePublication = {
+                    container = TransformingContainer(container) { url, resource -> moveRootStyle(url.toString(), resource) }
+                })
                     .getOrElse {
                         asset.close()
                         throw IllegalStateException(it.message)
