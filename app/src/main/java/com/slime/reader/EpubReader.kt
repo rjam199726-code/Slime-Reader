@@ -275,17 +275,31 @@ fun EpubReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
                 val selectionCallback = remember(book.id) {
                     object : ActionMode.Callback {
                         override fun onCreateActionMode(mode: ActionMode, menu: Menu): Boolean {
-                            menu.add(0, 101, 1, "Highlight yellow")
-                            menu.add(0, 102, 2, "Highlight pink")
-                            menu.add(0, 103, 3, "Highlight green")
-                            menu.add(0, 104, 4, "Translate")
-                            menu.add(0, 105, 5, "Save to vocabulary")
+                            menu.add(0, 106, 0, "Select more ▶")
+                            menu.add(0, 107, 1, "◀ Select less")
+                            menu.add(0, 101, 2, "Highlight yellow")
+                            menu.add(0, 102, 3, "Highlight pink")
+                            menu.add(0, 103, 4, "Highlight green")
+                            menu.add(0, 104, 5, "Translate")
+                            menu.add(0, 105, 6, "Save to vocabulary")
                             return true
                         }
                         override fun onPrepareActionMode(mode: ActionMode, menu: Menu): Boolean = false
                         override fun onDestroyActionMode(mode: ActionMode) = Unit
                         override fun onActionItemClicked(mode: ActionMode, item: MenuItem): Boolean {
                             val activeNavigator = navigator ?: return false
+                            if (item.itemId == 106 || item.itemId == 107) {
+                                val direction = if (item.itemId == 106) "forward" else "backward"
+                                // Keep the menu open and move only the end of the selection by one character.
+                                readerScope.launch {
+                                    activeNavigator.evaluateJavascript(
+                                        "(function(){var s=window.getSelection();if(!s||!s.rangeCount)return;" +
+                                            "var r=s.getRangeAt(0);s.setBaseAndExtent(r.startContainer,r.startOffset,r.endContainer,r.endOffset);" +
+                                            "s.modify('extend','$direction','character');})();"
+                                    )
+                                }
+                                return true
+                            }
                             readerScope.launch {
                                 val selection = runCatching { activeNavigator.currentSelection() }.getOrNull()
                                 val selectedText = selection?.locator?.text?.highlight?.trim().orEmpty()

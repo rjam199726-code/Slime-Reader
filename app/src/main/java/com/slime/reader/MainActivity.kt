@@ -123,8 +123,8 @@ fun SlimeReaderApp() {
     }
     var selected by remember { mutableStateOf<Book?>(null) }
     var editingBook by remember { mutableStateOf<Book?>(null) }
-    var sortBy by remember { mutableStateOf(readerSettings.sortOrder) }
-    var reorderMode by remember { mutableStateOf(false) }
+    var sortBy by remember(activeCollectionId) { mutableStateOf(readerSettings.getSortOrder(activeCollectionId)) }
+    var shelfOrderRevision by remember { mutableIntStateOf(0) }
     var selectionMode by remember { mutableStateOf(false) }
     var selectedBookIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
     var showBulkShelfDialog by remember { mutableStateOf(false) }
@@ -209,21 +209,7 @@ fun SlimeReaderApp() {
 
     MaterialTheme(colorScheme = slimeColorScheme(dark, themeColor)) {
         Surface(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-            if (reorderMode) {
-                ManualBookSortScreen(
-                    books = books.filter { book ->
-                        (book.name.contains(query, ignoreCase = true) || book.author.contains(query, ignoreCase = true) || book.series.contains(query, ignoreCase = true) || book.genre.contains(query, ignoreCase = true)) &&
-                        (formatFilter == "All formats" || book.format.equals(formatFilter, ignoreCase = true)) &&
-                        (statusFilter == "All statuses" || book.readingStatus == statusFilter) &&
-                        (activeCollectionId == null || database.getBookCollectionIds(book.id).contains(activeCollectionId))
-                    }.sortedBy { it.manualOrder },
-                    onBack = { reorderMode = false },
-                    onSave = { orderedIds ->
-                        database.saveManualOrder(mergeOrder(books, orderedIds))
-                        books = database.getBooks().map { row -> Book(row.id, row.name, Uri.parse(row.uri), row.format, row.coverUri, row.author, row.series, row.genre, row.publisher, row.readingStatus, row.progressPercent, row.lastReadAt, row.manualOrder) }
-                    }
-                )
-            } else if (showMangaLibrary) {
+            if (showMangaLibrary) {
                 MangaLibraryScreen(database = mangaDatabase, onBack = { showMangaLibrary = false })
             } else if (selected != null) {
                 if (selected!!.format == "TXT") {
@@ -367,8 +353,13 @@ fun SlimeReaderApp() {
                                 DropdownMenuItem(text = { Text(option) }, onClick = {
                                     showSortMenu = false
                                     sortBy = option
-                                    readerSettings.sortOrder = option
-                                    if (option == "Manual" && !grid) reorderMode = true
+                                    readerSettings.setSortOrder(activeCollectionId, option)
+                                    val shelfId = activeCollectionId
+                                    if (option == "Manual" && shelfId != null && readerSettings.getShelfOrder(shelfId) == null) {
+                                        // Give this shelf its own starting order so later changes elsewhere don't move it.
+                                        readerSettings.setShelfOrder(shelfId, books.filter { shelfId in database.getBookCollectionIds(it.id) }.sortedBy { it.manualOrder }.map { it.id })
+                                        shelfOrderRevision++
+                                    }
                                 })
                             }
                         }
@@ -383,13 +374,11 @@ fun SlimeReaderApp() {
                         "Title" -> filtered.sortedBy { it.name.lowercase() }
                         "Author" -> filtered.sortedBy { it.author.lowercase() }
                         "Series" -> filtered.sortedWith(compareBy<Book> { it.series.isBlank() }.thenBy { it.series.lowercase() }.thenBy { it.name.lowercase() })
-                        "Manual" -> filtered.sortedBy { it.manualOrder }
+                        "Manual" -> {
+                            shelfOrderRevision // re-sort after a shelf is rearranged
+                            inShelfOrder(filtered, activeCollectionId?.let { readerSettings.getShelfOrder(it) })
+                        }
                         else -> filtered.sortedByDescending { it.id }
-                    }
-                    fun prepareManualOrder() {
-                        database.saveManualOrder(shown.map { it.id })
-                        books = database.getBooks().map { row -> Book(row.id, row.name, Uri.parse(row.uri), row.format, row.coverUri, row.author, row.series, row.genre, row.publisher, row.readingStatus, row.progressPercent, row.lastReadAt, row.manualOrder) }
-                        sortBy = "Manual"
                     }
                     if (selectionMode) {
                         Surface(
@@ -439,21 +428,53 @@ fun SlimeReaderApp() {
                                 Text("Import an EPUB, PDF or TXT file to get started.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
-                    } else if (grid) {
+                    } else {
                         val canDrag = sortBy == "Manual" && !selectionMode
-                        val gridBooks = remember(shown) { mutableStateListOf<Book>().apply { addAll(shown) } }
+                        val arranged = remember(shown) { mutableStateListOf<Book>().apply { addAll(shown) } }
                         var dragging by remember { mutableStateOf(false) }
                         val haptic = LocalHapticFeedback.current
-                        val gridState = rememberLazyGridState()
-                        val reorderableState = rememberReorderableLazyGridState(gridState) { from, to ->
-                            if (from.index in gridBooks.indices && to.index in gridBooks.indices) {
-                                gridBooks.add(to.index, gridBooks.removeAt(from.index))
+                        fun moveArranged(from: Int, to: Int) {
+                            if (from in arranged.indices && to in arranged.indices) {
+                                arranged.add(to, arranged.removeAt(from))
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             }
                         }
                         val saveOrder = rememberUpdatedState {
-                            database.saveManualOrder(mergeOrder(books, gridBooks.map { it.id }))
-                            books = database.getBooks().map { row -> Book(row.id, row.name, Uri.parse(row.uri), row.format, row.coverUri, row.author, row.series, row.genre, row.publisher, row.readingStatus, row.progressPercent, row.lastReadAt, row.manualOrder) }
+                            val visibleIds = arranged.map { it.id }
+                            val shelfId = activeCollectionId
+                            if (shelfId == null) {
+                                database.saveManualOrder(mergeOrder(books.sortedBy { it.manualOrder }.map { it.id }, visibleIds))
+                                books = database.getBooks().map { row -> Book(row.id, row.name, Uri.parse(row.uri), row.format, row.coverUri, row.author, row.series, row.genre, row.publisher, row.readingStatus, row.progressPercent, row.lastReadAt, row.manualOrder) }
+                            } else {
+                                val members = books.filter { shelfId in database.getBookCollectionIds(it.id) }
+                                val current = inShelfOrder(members, readerSettings.getShelfOrder(shelfId)).map { it.id }
+                                readerSettings.setShelfOrder(shelfId, mergeOrder(current, visibleIds))
+                                shelfOrderRevision++
+                            }
+                            Unit
+                        }
+                        fun dragStarted() {
+                            dragging = true
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        }
+                        fun dragStopped() {
+                            dragging = false
+                            saveOrder.value()
+                        }
+                        fun openOrSelect(book: Book) {
+                            if (selectionMode) selectedBookIds = if (book.id in selectedBookIds) selectedBookIds - book.id else selectedBookIds + book.id
+                            else selected = book
+                        }
+                        // Screen reader alternative to dragging.
+                        fun moveActions(book: Book): Modifier = if (!canDrag) Modifier else Modifier.semantics {
+                            customActions = listOf("Move earlier" to -1, "Move later" to 1).map { (label, step) ->
+                                CustomAccessibilityAction(label) {
+                                    val from = arranged.indexOfFirst { it.id == book.id }
+                                    moveArranged(from, from + step)
+                                    saveOrder.value()
+                                    true
+                                }
+                            }
                         }
                         if (sortBy == "Manual") {
                             Text(
@@ -464,35 +485,40 @@ fun SlimeReaderApp() {
                                 modifier = Modifier.padding(bottom = 6.dp)
                             )
                         }
+                        if (grid) {
+                        val gridState = rememberLazyGridState()
+                        val reorderableState = rememberReorderableLazyGridState(gridState) { from, to -> moveArranged(from.index, to.index) }
                         LazyVerticalGrid(columns = GridCells.Fixed(2), state = gridState, contentPadding = PaddingValues(bottom = 24.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            items(gridBooks, key = { it.id }) { book ->
+                            items(arranged, key = { it.id }) { book ->
                                 ReorderableItem(reorderableState, key = book.id, enabled = canDrag) { isDragging ->
                                     val scale by animateFloatAsState(if (isDragging) 1.05f else 1f, label = "scale")
                                     BookCard(
                                         book,
-                                        onClick = { if (!dragging) { if (selectionMode) selectedBookIds = if (book.id in selectedBookIds) selectedBookIds - book.id else selectedBookIds + book.id else selected = book } },
+                                        onClick = { if (!dragging) openOrSelect(book) },
                                         onEdit = { editingBook = book },
                                         selectionMode = selectionMode,
                                         isSelected = book.id in selectedBookIds,
                                         onToggleSelection = { selectedBookIds = if (book.id in selectedBookIds) selectedBookIds - book.id else selectedBookIds + book.id },
-                                        modifier = Modifier
+                                        modifier = moveActions(book)
                                             .graphicsLayer { scaleX = scale; scaleY = scale }
                                             .longPressDraggableHandle(
                                                 enabled = canDrag,
-                                                onDragStarted = { dragging = true; haptic.performHapticFeedback(HapticFeedbackType.LongPress) },
-                                                onDragStopped = {
-                                                    dragging = false
-                                                    saveOrder.value()
-                                                }
+                                                onDragStarted = { dragStarted() },
+                                                onDragStopped = { dragStopped() }
                                             )
                                     )
                                 }
                             }
                         }
                     } else {
-                        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
-                            items(shown, key = { it.id }) { book ->
+                        val listState = rememberLazyListState()
+                        val listReorderState = rememberReorderableLazyListState(listState) { from, to -> moveArranged(from.index, to.index) }
+                        LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
+                            items(arranged, key = { it.id }) { book ->
+                                ReorderableItem(listReorderState, key = book.id, enabled = canDrag) { isDragging ->
+                                val elevation by animateDpAsState(if (isDragging) 8.dp else 0.dp, label = "lift")
                                 ListItem(
+                                    shadowElevation = elevation,
                                     headlineContent = { Text(book.name, maxLines = 2) },
                                     supportingContent = { Column { Text(listOf(book.author, book.series, book.format, book.readingStatus).filter { it.isNotBlank() }.joinToString(" • ")); if (book.progressPercent > 0) { LinearProgressIndicator(progress = { book.progressPercent / 100f }, modifier = Modifier.fillMaxWidth().padding(top = 5.dp)); Text("${book.progressPercent}% read", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) } } },
                                     leadingContent = {
@@ -506,10 +532,14 @@ fun SlimeReaderApp() {
                                             IconButton(onClick = { editingBook = book }) { Icon(Icons.Default.Edit, "Edit book details") }
                                         }
                                     },
-                                    modifier = Modifier.clickable { if (selectionMode) selectedBookIds = if (book.id in selectedBookIds) selectedBookIds - book.id else selectedBookIds + book.id else selected = book }
+                                    modifier = moveActions(book)
+                                        .longPressDraggableHandle(enabled = canDrag, onDragStarted = { dragStarted() }, onDragStopped = { dragStopped() })
+                                        .clickable { if (!dragging) openOrSelect(book) }
                                 )
+                                }
                             }
                         }
+                    }
                     }
                 }
             }
@@ -822,11 +852,13 @@ fun TxtReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
                         setPadding(0, 0, 0, 0)
                         setCustomSelectionActionModeCallback(object : ActionMode.Callback {
                             override fun onCreateActionMode(mode: ActionMode, menu: Menu): Boolean {
-                                menu.add(0, 1, 0, "Highlight yellow")
-                                menu.add(0, 2, 1, "Highlight pink")
-                                menu.add(0, 3, 2, "Highlight green")
-                                menu.add(0, 4, 3, "Translate")
-                                menu.add(0, 5, 4, "Save to vocabulary")
+                                menu.add(0, 6, 0, "Select more ▶")
+                                menu.add(0, 7, 1, "◀ Select less")
+                                menu.add(0, 1, 2, "Highlight yellow")
+                                menu.add(0, 2, 3, "Highlight pink")
+                                menu.add(0, 3, 4, "Highlight green")
+                                menu.add(0, 4, 5, "Translate")
+                                menu.add(0, 5, 6, "Save to vocabulary")
                                 return true
                             }
                             override fun onPrepareActionMode(mode: ActionMode, menu: Menu): Boolean = false
@@ -837,6 +869,15 @@ fun TxtReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
                                 val start = minOf(rawStart, rawEnd).coerceAtLeast(0)
                                 val end = maxOf(rawStart, rawEnd).coerceAtMost(text.length)
                                 if (end <= start) return false
+                                if (item.itemId == 6 || item.itemId == 7) {
+                                    val characters = java.text.BreakIterator.getCharacterInstance()
+                                    characters.setText(text.toString())
+                                    val newEnd = if (item.itemId == 6) characters.following(end) else characters.preceding(end)
+                                    if (newEnd != java.text.BreakIterator.DONE && newEnd > start) {
+                                        (text as? android.text.Spannable)?.let { android.text.Selection.setSelection(it, start, newEnd) }
+                                    }
+                                    return true
+                                }
                                 val selectedText = text.subSequence(start, end).toString().trim()
                                 if (selectedText.isBlank()) return false
                                 when (item.itemId) {
@@ -1089,111 +1130,16 @@ fun PdfReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
 }
 
 // Reorders the visible books within the places they already occupy, leaving hidden books where they are.
-private fun mergeOrder(all: List<Book>, visibleIds: List<Long>): List<Long> {
+private fun mergeOrder(allIds: List<Long>, visibleIds: List<Long>): List<Long> {
     val visible = visibleIds.toHashSet()
     val next = visibleIds.iterator()
-    return all.sortedBy { it.manualOrder }.map { if (it.id in visible) next.next() else it.id }
+    return allIds.map { if (it in visible) next.next() else it }
 }
 
-@Composable
-fun ManualBookSortScreen(
-    books: List<Book>,
-    onBack: () -> Unit,
-    onSave: (List<Long>) -> Unit
-) {
-    val ordered = remember(books) { mutableStateListOf<Book>().apply { addAll(books) } }
-    val haptic = LocalHapticFeedback.current
-    val lazyListState = rememberLazyListState()
-    val reorderableState = rememberReorderableLazyListState(lazyListState) { from, to ->
-        if (from.index in ordered.indices && to.index in ordered.indices) {
-            ordered.add(to.index, ordered.removeAt(from.index))
-            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-        }
-    }
-
-    val latestSave = rememberUpdatedState { onSave(ordered.map { it.id }) }
-    fun save() = latestSave.value()
-    fun move(bookId: Long, step: Int): Boolean {
-        val from = ordered.indexOfFirst { it.id == bookId }
-        val to = from + step
-        if (from < 0 || to !in ordered.indices) return false
-        ordered.add(to, ordered.removeAt(from))
-        save()
-        return true
-    }
-
-    BackHandler(onBack = onBack)
-
-    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-        Row(
-            Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Back") }
-            Column(Modifier.weight(1f)) {
-                Text("Rearrange books", fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                Text(
-                    "Hold a book, then drag. Changes save automatically.",
-                    fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            TextButton(onClick = onBack) { Text("Done") }
-        }
-        LazyColumn(
-            state = lazyListState,
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            contentPadding = PaddingValues(bottom = 24.dp)
-        ) {
-            items(ordered, key = { it.id }) { book ->
-                ReorderableItem(reorderableState, key = book.id) { isDragging ->
-                    val elevation by animateDpAsState(if (isDragging) 8.dp else 0.dp, label = "lift")
-                    val scale by animateFloatAsState(if (isDragging) 1.03f else 1f, label = "scale")
-                    Surface(
-                        color = if (isDragging) MaterialTheme.colorScheme.primaryContainer
-                            else MaterialTheme.colorScheme.surfaceVariant,
-                        shape = RoundedCornerShape(14.dp),
-                        shadowElevation = elevation,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .graphicsLayer { scaleX = scale; scaleY = scale }
-                            .longPressDraggableHandle(
-                                onDragStarted = { haptic.performHapticFeedback(HapticFeedbackType.LongPress) },
-                                onDragStopped = { latestSave.value() }
-                            )
-                            .semantics(mergeDescendants = true) {
-                                customActions = listOf(
-                                    CustomAccessibilityAction("Move up") { move(book.id, -1) },
-                                    CustomAccessibilityAction("Move down") { move(book.id, 1) }
-                                )
-                            }
-                    ) {
-                        Row(
-                            Modifier.height(82.dp).padding(horizontal = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            BookCover(book, Modifier.size(42.dp, 58.dp))
-                            Spacer(Modifier.width(12.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(book.name, maxLines = 2, fontWeight = FontWeight.SemiBold)
-                                Text(
-                                    if (book.author.isNotBlank()) book.author else book.format,
-                                    maxLines = 1,
-                                    fontSize = 12.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            Icon(
-                                Icons.Default.DragHandle,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
+// A shelf with its own saved order uses it; books added since then go at the end.
+private fun inShelfOrder(books: List<Book>, savedIds: List<Long>?): List<Book> {
+    val position = savedIds.orEmpty().withIndex().associate { it.value to it.index }
+    return books.sortedWith(compareBy<Book> { position[it.id] ?: Int.MAX_VALUE }.thenBy { it.manualOrder })
 }
 
 @Composable

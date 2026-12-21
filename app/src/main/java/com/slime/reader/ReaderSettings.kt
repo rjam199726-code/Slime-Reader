@@ -17,9 +17,20 @@ class ReaderSettings(context: Context) {
         get() = preferences.getBoolean("grid_layout", true)
         set(value) { preferences.edit().putBoolean("grid_layout", value).apply() }
 
-    var sortOrder: String
-        get() = preferences.getString("sort_order", "Recently added") ?: "Recently added"
-        set(value) { preferences.edit().putString("sort_order", value).apply() }
+    // shelfId null means "All books". Each shelf keeps its own sort choice and manual order.
+    fun getSortOrder(shelfId: Long?): String =
+        preferences.getString(if (shelfId == null) "sort_order" else "sort_order_$shelfId", null) ?: "Recently added"
+
+    fun setSortOrder(shelfId: Long?, value: String) {
+        preferences.edit().putString(if (shelfId == null) "sort_order" else "sort_order_$shelfId", value).apply()
+    }
+
+    fun getShelfOrder(shelfId: Long): List<Long>? =
+        preferences.getString("shelf_order_$shelfId", null)?.split(",")?.mapNotNull { it.toLongOrNull() }
+
+    fun setShelfOrder(shelfId: Long, bookIds: List<Long>) {
+        preferences.edit().putString("shelf_order_$shelfId", bookIds.joinToString(",")).apply()
+    }
 
     var txtFontSize: Int
         get() = preferences.getInt("txt_font_size", 18).coerceIn(12, 32)
