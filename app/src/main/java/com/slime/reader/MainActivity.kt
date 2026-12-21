@@ -34,6 +34,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -76,6 +77,7 @@ import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.withContext
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
+import sh.calvin.reorderable.rememberReorderableLazyGridState
 
 data class Book(val id: Long, val name: String, val uri: Uri, val format: String, val coverUri: String? = null, val author: String = "", val series: String = "", val genre: String = "", val publisher: String = "", val readingStatus: String = "Want to Read", val progressPercent: Int = 0, val lastReadAt: Long = 0L, val manualOrder: Int = 0)
 
@@ -118,7 +120,7 @@ fun SlimeReaderApp() {
     }
     var selected by remember { mutableStateOf<Book?>(null) }
     var editingBook by remember { mutableStateOf<Book?>(null) }
-    var sortBy by remember { mutableStateOf("Recently added") }
+    var sortBy by remember { mutableStateOf(readerSettings.sortOrder) }
     var reorderMode by remember { mutableStateOf(false) }
     var selectionMode by remember { mutableStateOf(false) }
     var selectedBookIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
@@ -288,14 +290,6 @@ fun SlimeReaderApp() {
                     Spacer(Modifier.height(8.dp))
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                         Box {
-                            TextButton(onClick = { showSortMenu = true }) { Icon(Icons.Default.Sort, null); Text(sortBy) }
-                            DropdownMenu(expanded = showSortMenu, onDismissRequest = { showSortMenu = false }) {
-                                listOf("Recently added", "Title", "Author", "Series", "Manual").forEach { option ->
-                                    DropdownMenuItem(text = { Text(option) }, onClick = { showSortMenu = false; if (option == "Manual") { sortBy = "Manual"; reorderMode = true } else sortBy = option })
-                                }
-                            }
-                        }
-                        Box {
                             TextButton(onClick = { showFormatMenu = true }) { Text(formatFilter) }
                             DropdownMenu(expanded = showFormatMenu, onDismissRequest = { showFormatMenu = false }) {
                                 listOf("All formats", "EPUB", "PDF", "TXT").forEach { option ->
@@ -333,6 +327,24 @@ fun SlimeReaderApp() {
                             Text("SLIME READER", Modifier.weight(1f), fontSize = 11.sp, letterSpacing = 2.sp, color = MaterialTheme.colorScheme.primary)
                             Text("Show library controls", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
                             Icon(Icons.Default.ExpandMore, "Show library controls", tint = MaterialTheme.colorScheme.primary)
+                        }
+                    }
+                    Box(Modifier.padding(vertical = 4.dp)) {
+                        OutlinedButton(onClick = { showSortMenu = true }) {
+                            Icon(Icons.Default.Sort, null)
+                            Spacer(Modifier.width(6.dp))
+                            Text("Sort: $sortBy")
+                            Icon(Icons.Default.ArrowDropDown, null)
+                        }
+                        DropdownMenu(expanded = showSortMenu, onDismissRequest = { showSortMenu = false }) {
+                            listOf("Recently added", "Title", "Author", "Series", "Manual").forEach { option ->
+                                DropdownMenuItem(text = { Text(option) }, onClick = {
+                                    showSortMenu = false
+                                    sortBy = option
+                                    readerSettings.sortOrder = option
+                                    if (option == "Manual" && !grid) reorderMode = true
+                                })
+                            }
                         }
                     }
                     val filtered = books.filter { book ->
@@ -402,17 +414,49 @@ fun SlimeReaderApp() {
                             }
                         }
                     } else if (grid) {
-                        LazyVerticalGrid(columns = GridCells.Fixed(2), contentPadding = PaddingValues(bottom = 24.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            items(shown, key = { it.id }) { book ->
-                                Box {
-                                BookCard(
-                                    book,
-                                    onClick = { if (selectionMode) selectedBookIds = if (book.id in selectedBookIds) selectedBookIds - book.id else selectedBookIds + book.id else selected = book },
-                                    onEdit = { editingBook = book },
-                                    selectionMode = selectionMode,
-                                    isSelected = book.id in selectedBookIds,
-                                    onToggleSelection = { selectedBookIds = if (book.id in selectedBookIds) selectedBookIds - book.id else selectedBookIds + book.id }
-                                )
+                        val canDrag = sortBy == "Manual" && !selectionMode && shown.size == books.size
+                        val gridBooks = remember(shown) { mutableStateListOf<Book>().apply { addAll(shown) } }
+                        var dragging by remember { mutableStateOf(false) }
+                        val haptic = LocalHapticFeedback.current
+                        val gridState = rememberLazyGridState()
+                        val reorderableState = rememberReorderableLazyGridState(gridState) { from, to ->
+                            if (from.index in gridBooks.indices && to.index in gridBooks.indices) {
+                                gridBooks.add(to.index, gridBooks.removeAt(from.index))
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            }
+                        }
+                        if (sortBy == "Manual") {
+                            Text(
+                                if (canDrag) "Hold a book, then drag to move it."
+                                else "To move books, show all books and leave selection mode.",
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(bottom = 6.dp)
+                            )
+                        }
+                        LazyVerticalGrid(columns = GridCells.Fixed(2), state = gridState, contentPadding = PaddingValues(bottom = 24.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            items(gridBooks, key = { it.id }) { book ->
+                                ReorderableItem(reorderableState, key = book.id, enabled = canDrag) { isDragging ->
+                                    val scale by animateFloatAsState(if (isDragging) 1.05f else 1f, label = "scale")
+                                    BookCard(
+                                        book,
+                                        onClick = { if (!dragging) { if (selectionMode) selectedBookIds = if (book.id in selectedBookIds) selectedBookIds - book.id else selectedBookIds + book.id else selected = book } },
+                                        onEdit = { editingBook = book },
+                                        selectionMode = selectionMode,
+                                        isSelected = book.id in selectedBookIds,
+                                        onToggleSelection = { selectedBookIds = if (book.id in selectedBookIds) selectedBookIds - book.id else selectedBookIds + book.id },
+                                        modifier = Modifier
+                                            .graphicsLayer { scaleX = scale; scaleY = scale }
+                                            .longPressDraggableHandle(
+                                                enabled = canDrag,
+                                                onDragStarted = { dragging = true; haptic.performHapticFeedback(HapticFeedbackType.LongPress) },
+                                                onDragStopped = {
+                                                    dragging = false
+                                                    database.saveManualOrder(gridBooks.map { it.id })
+                                                    books = database.getBooks().map { row -> Book(row.id, row.name, Uri.parse(row.uri), row.format, row.coverUri, row.author, row.series, row.genre, row.publisher, row.readingStatus, row.progressPercent, row.lastReadAt, row.manualOrder) }
+                                                }
+                                            )
+                                    )
                                 }
                             }
                         }
@@ -1119,9 +1163,10 @@ fun BookCard(
     onEdit: () -> Unit,
     selectionMode: Boolean = false,
     isSelected: Boolean = false,
-    onToggleSelection: () -> Unit = {}
+    onToggleSelection: () -> Unit = {},
+    modifier: Modifier = Modifier
 ) {
-    Card(onClick = onClick, shape = RoundedCornerShape(18.dp), border = if (isSelected) androidx.compose.foundation.BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null) {
+    Card(onClick = onClick, modifier = modifier, shape = RoundedCornerShape(18.dp), border = if (isSelected) androidx.compose.foundation.BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null) {
         Column(Modifier.fillMaxWidth().padding(12.dp)) {
             if (selectionMode) {
                 Row(
