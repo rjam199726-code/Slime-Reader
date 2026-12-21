@@ -14,6 +14,7 @@ import android.graphics.pdf.PdfRenderer
 import android.os.Bundle
 import android.app.Activity
 import androidx.fragment.app.FragmentActivity
+import org.readium.r2.navigator.epub.EpubNavigatorFragment
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.activity.compose.BackHandler
@@ -89,7 +90,13 @@ data class Book(val id: Long, val name: String, val uri: Uri, val format: String
 
 class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
+        // If Android rebuilds the app (for example after closing it in the background), it tries to
+        // restore the EPUB reader before the book is open. Restore a placeholder, then discard it.
+        supportFragmentManager.fragmentFactory = EpubNavigatorFragment.createDummyFactory()
         super.onCreate(savedInstanceState)
+        supportFragmentManager.fragments.filterIsInstance<EpubNavigatorFragment>().forEach {
+            supportFragmentManager.beginTransaction().remove(it).commitNow()
+        }
         WindowCompat.setDecorFitsSystemWindows(window, false)
         setContent { SlimeReaderApp() }
     }
@@ -133,7 +140,7 @@ fun SlimeReaderApp() {
     var showBulkShelfDialog by remember { mutableStateOf(false) }
     var bulkShelfIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
     var formatFilter by remember { mutableStateOf("All formats") }
-    var statusFilter by remember { mutableStateOf("All statuses") }
+    var statusFilter by remember(activeCollectionId) { mutableStateOf(readerSettings.getStatusFilter(activeCollectionId)) }
     var showSortMenu by remember { mutableStateOf(false) }
     var showFormatMenu by remember { mutableStateOf(false) }
     var showStatusMenu by remember { mutableStateOf(false) }
@@ -316,7 +323,7 @@ fun SlimeReaderApp() {
                             TextButton(onClick = { showStatusMenu = true }) { Text(statusFilter) }
                             DropdownMenu(expanded = showStatusMenu, onDismissRequest = { showStatusMenu = false }) {
                                 listOf("All statuses", "Want to Read", "Currently Reading", "Finished").forEach { option ->
-                                    DropdownMenuItem(text = { Text(option) }, onClick = { statusFilter = option; showStatusMenu = false })
+                                    DropdownMenuItem(text = { Text(option) }, onClick = { statusFilter = option; readerSettings.setStatusFilter(activeCollectionId, option); showStatusMenu = false })
                                 }
                             }
                         }
@@ -1027,6 +1034,7 @@ fun PdfReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
     var showReaderToolbar by remember(book.id) { mutableStateOf(true) }
     var requestedPage by remember(book.id) { mutableStateOf("") }
     // Draw pages at the exact pixel width they're shown at (screen minus the 8dp side margins).
+    androidx.compose.ui.platform.LocalConfiguration.current // redraw at the new width after rotating
     val metrics = context.resources.displayMetrics
     val targetWidth = (metrics.widthPixels - 16 * metrics.density).toInt().coerceAtLeast(1)
     val pageScroll = rememberScrollState()

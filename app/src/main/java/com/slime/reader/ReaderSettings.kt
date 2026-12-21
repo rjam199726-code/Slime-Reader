@@ -25,6 +25,13 @@ class ReaderSettings(context: Context) {
         preferences.edit().putString(if (shelfId == null) "sort_order" else "sort_order_$shelfId", value).apply()
     }
 
+    fun getStatusFilter(shelfId: Long?): String =
+        preferences.getString("status_filter_${shelfId ?: "all"}", null) ?: "All statuses"
+
+    fun setStatusFilter(shelfId: Long?, value: String) {
+        preferences.edit().putString("status_filter_${shelfId ?: "all"}", value).apply()
+    }
+
     fun getShelfOrder(shelfId: Long): List<Long>? =
         preferences.getString("shelf_order_$shelfId", null)?.split(",")?.mapNotNull { it.toLongOrNull() }
 
