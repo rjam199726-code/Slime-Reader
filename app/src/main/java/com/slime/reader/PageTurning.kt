@@ -50,10 +50,10 @@ object PageTurn {
         mangaMode = saved.getString("manga_mode", "scroll") ?: "scroll"
     }
 
-    fun setTapZones(value: Boolean) { tapZones = value; preferences?.edit()?.putBoolean("tap_zones", value)?.apply() }
-    fun setReverseTaps(value: Boolean) { reverseTaps = value; preferences?.edit()?.putBoolean("reverse_taps", value)?.apply() }
-    fun setVolumeKeys(value: Boolean) { volumeKeys = value; preferences?.edit()?.putBoolean("volume_keys", value)?.apply() }
-    fun setMangaMode(value: String) { mangaMode = value; preferences?.edit()?.putString("manga_mode", value)?.apply() }
+    fun chooseTapZones(value: Boolean) { tapZones = value; preferences?.edit()?.putBoolean("tap_zones", value)?.apply() }
+    fun chooseReverseTaps(value: Boolean) { reverseTaps = value; preferences?.edit()?.putBoolean("reverse_taps", value)?.apply() }
+    fun chooseVolumeKeys(value: Boolean) { volumeKeys = value; preferences?.edit()?.putBoolean("volume_keys", value)?.apply() }
+    fun chooseMangaMode(value: String) { mangaMode = value; preferences?.edit()?.putString("manga_mode", value)?.apply() }
 
     // Which side of the screen a tap is on: -1 for the left third, 1 for the right third, 0 otherwise.
     fun tapSide(x: Float, width: Float): Int = when {
@@ -100,13 +100,13 @@ fun PageTurnDialog(onDismiss: () -> Unit) {
         title = { Text("Page turning") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                SwitchRow("Tap the screen edges", "Books and PDFs. Tap the left or right side to turn the page.", PageTurn.tapZones) { PageTurn.setTapZones(it) }
-                SwitchRow("Swap the tap sides", "Left goes forward and right goes back.", PageTurn.reverseTaps) { PageTurn.setReverseTaps(it) }
-                SwitchRow("Volume buttons", "Volume down is the next page, volume up is the previous page.", PageTurn.volumeKeys) { PageTurn.setVolumeKeys(it) }
+                SwitchRow("Tap the screen edges", "Books and PDFs. Tap the left or right side to turn the page.", PageTurn.tapZones) { PageTurn.chooseTapZones(it) }
+                SwitchRow("Swap the tap sides", "Left goes forward and right goes back.", PageTurn.reverseTaps) { PageTurn.chooseReverseTaps(it) }
+                SwitchRow("Volume buttons", "Volume down is the next page, volume up is the previous page.", PageTurn.volumeKeys) { PageTurn.chooseVolumeKeys(it) }
                 Text("Manga reading style", style = MaterialTheme.typography.titleSmall)
-                ChoiceRow("Scroll down (long strip)", PageTurn.mangaMode == "scroll") { PageTurn.setMangaMode("scroll") }
-                ChoiceRow("Page by page, left to right", PageTurn.mangaMode == "ltr") { PageTurn.setMangaMode("ltr") }
-                ChoiceRow("Page by page, right to left", PageTurn.mangaMode == "rtl") { PageTurn.setMangaMode("rtl") }
+                ChoiceRow("Scroll down (long strip)", PageTurn.mangaMode == "scroll") { PageTurn.chooseMangaMode("scroll") }
+                ChoiceRow("Page by page, left to right", PageTurn.mangaMode == "ltr") { PageTurn.chooseMangaMode("ltr") }
+                ChoiceRow("Page by page, right to left", PageTurn.mangaMode == "rtl") { PageTurn.chooseMangaMode("rtl") }
                 Text(
                     "In page-by-page manga, tap the left or right side or swipe to turn the page.",
                     style = MaterialTheme.typography.bodySmall,

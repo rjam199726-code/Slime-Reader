@@ -357,7 +357,7 @@ fun EpubReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
                 if (!PageTurn.tapZones) return false
                 val side = PageTurn.tapSide(event.point.x, reader.publicationView.width.toFloat())
                 if (side == 0) return false
-                val rightToLeft = reader.overflow.value.readingProgression == org.readium.r2.shared.publication.ReadingProgression.RTL
+                val rightToLeft = reader.overflow.value.readingProgression == org.readium.r2.navigator.preferences.ReadingProgression.RTL
                 // Tapping the right side normally goes forward, except in right-to-left text.
                 val forward = (side > 0) != rightToLeft != PageTurn.reverseTaps
                 return if (forward) reader.goForward() else reader.goBackward()
