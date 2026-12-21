@@ -1,5 +1,6 @@
 package com.slime.reader
 
+import android.net.Uri
 import android.content.Intent
 import android.graphics.Color as AndroidColor
 import android.view.ActionMode
@@ -51,6 +52,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -95,6 +101,132 @@ private fun flattenToc(links: List<Link>, depth: Int = 0): List<TocEntry> =
             ?: link.href.toString().substringAfterLast('/').ifBlank { "Untitled section" }
         listOf(TocEntry(link, title, depth)) + flattenToc(link.children, depth + 1)
     }
+
+// Measures the screen pages actually laid out for the current chapter. Works for swiped and
+// scrolled text, horizontal or vertical.
+private const val SCREEN_PAGE_SCRIPT =
+    "(function(){var e=document.scrollingElement;if(!e)return null;" +
+        "var across=e.scrollWidth>window.innerWidth+1;" +
+        "var size=across?window.innerWidth:window.innerHeight;" +
+        "var full=across?e.scrollWidth:e.scrollHeight;" +
+        "var at=Math.abs(across?window.scrollX:window.scrollY);" +
+        "var total=Math.max(1,Math.ceil(full/size-0.05));" +
+        "var page=at>=full-size-2?total:Math.min(total,Math.round(at/size)+1);" +
+        "var ready=document.readyState==='complete'&&document.fonts.status==='loaded'&&" +
+        "Array.prototype.every.call(document.images,function(i){return i.complete;});" +
+        "return [page,total,ready,location.pathname];})();"
+
+private const val UNCOUNTED = -1
+
+private fun loadPageCounts(context: android.content.Context, key: String, chapters: Int): List<Int> {
+    val saved = context.getSharedPreferences("page_counts", android.content.Context.MODE_PRIVATE)
+        .getString(key, null)?.split(",")?.mapNotNull { it.toIntOrNull() }
+    return if (saved?.size == chapters) saved else List(chapters) { UNCOUNTED }
+}
+
+private fun savePageCounts(context: android.content.Context, key: String, counts: List<Int>) {
+    context.getSharedPreferences("page_counts", android.content.Context.MODE_PRIVATE)
+        .edit().putString(key, counts.joinToString(",")).apply()
+}
+
+// Opens each uncounted chapter in an invisible reader and records how many screen pages it has.
+@Composable
+private fun PageCounter(
+    publication: Publication,
+    preferences: EpubPreferences,
+    counts: MutableList<Int>,
+    onCounted: () -> Unit,
+    modifier: Modifier
+) {
+    var counter by remember { mutableStateOf<EpubNavigatorFragment?>(null) }
+    AndroidFragment<EpubNavigatorFragment>(modifier = modifier, onUpdate = { counter = it })
+
+    LaunchedEffect(counter) {
+        val reader = counter ?: return@LaunchedEffect
+        reader.submitPreferences(preferences)
+        kotlinx.coroutines.delay(1500)
+        publication.readingOrder.forEachIndexed { index, link ->
+            if (counts[index] != UNCOUNTED) return@forEachIndexed
+            val path = Uri.decode(link.url().toString().substringBefore('#'))
+            reader.go(link, animated = false)
+            var previous = 0
+            var matches = 0
+            var attempts = 0
+            // Wait for the same answer several times so late fonts and images are included.
+            while (matches < 3 && attempts < 50) {
+                kotlinx.coroutines.delay(200)
+                attempts++
+                val result = runCatching { org.json.JSONArray(reader.evaluateJavascript(SCREEN_PAGE_SCRIPT)) }.getOrNull()
+                if (result == null || !result.getBoolean(2) || !Uri.decode(result.getString(3)).endsWith(path)) continue
+                val total = result.getInt(1)
+                matches = if (total == previous) matches + 1 else 1
+                previous = total
+            }
+            // A chapter that never settles stays estimated.
+            if (matches >= 3) {
+                counts[index] = previous
+                onCounted()
+            }
+        }
+    }
+}
+
+// Whole-book page numbers. Chapters still being counted are estimated from their length.
+@Composable
+private fun EpubPageMeter(
+    navigator: EpubNavigatorFragment?,
+    publication: Publication,
+    positions: List<Locator>,
+    counts: MutableList<Int>,
+    onCounted: () -> Unit,
+    bookPercent: Int
+) {
+    var current by remember(counts) { mutableStateOf<Pair<Int, Int>?>(null) } // chapter to page
+    val chapters = remember(publication) { publication.readingOrder.map { it.url().toString() } }
+
+    LaunchedEffect(navigator, counts) {
+        if (navigator == null) return@LaunchedEffect
+        var previous: Pair<Int, Int>? = null
+        while (true) {
+            val chapter = chapters.indexOf(navigator.currentLocator.value.href.toString())
+            val result = runCatching { org.json.JSONArray(navigator.evaluateJavascript(SCREEN_PAGE_SCRIPT)) }.getOrNull()
+            if (chapter >= 0 && result != null && result.getBoolean(2)) {
+                val reading = chapter to result.getInt(1)
+                // What is on screen wins over the background count, once it has read the same twice.
+                if (reading == previous && counts[chapter] != reading.second) {
+                    counts[chapter] = reading.second
+                    onCounted()
+                }
+                if (reading == previous || counts[chapter] == reading.second) current = chapter to result.getInt(0)
+                previous = reading
+            }
+            kotlinx.coroutines.delay(250)
+        }
+    }
+
+    val shown = current
+    val label = if (shown == null) {
+        "$bookPercent%"
+    } else {
+        val lengths = remember(positions) { positions.groupingBy { it.href.toString() }.eachCount() }
+        val weights = chapters.map { lengths[it] ?: 1 }
+        val counted = counts.indices.filter { counts[it] != UNCOUNTED }
+        val perUnit = counted.sumOf { counts[it] }.toFloat() / counted.sumOf { weights[it] }.coerceAtLeast(1)
+        val all = counts.mapIndexed { index, count ->
+            if (count != UNCOUNTED) count else Math.round(weights[index] * perUnit).coerceAtLeast(1)
+        }
+        val page = all.take(shown.first).sum() + shown.second
+        if (counted.size == counts.size) progressLabel(page, all.sum())
+        else "${progressLabel(page, all.sum())}  (counting ${counted.size}/${counts.size})"
+    }
+
+    Text(
+        label,
+        style = MaterialTheme.typography.labelLarge,
+        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)
+    )
+}
 
 @OptIn(ExperimentalReadiumApi::class)
 private fun createEpubPreferences(
@@ -260,14 +392,6 @@ fun EpubReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
                         runCatching { Locator.fromJSON(JSONObject(saved)) }.getOrNull()
                     }
                 }
-                val paginationListener = remember(book.id) {
-                    object : EpubNavigatorFragment.PaginationListener {
-                        override fun onPageChanged(pageIndex: Int, totalPages: Int, locator: Locator) {
-                            database.saveEpubLocator(book.id, locator.toJSON().toString())
-                            if (totalPages > 0) database.saveBookProgress(book.id, ((pageIndex + 1) * 100f / totalPages).toInt())
-                        }
-                    }
-                }
                 val navigatorFactory = EpubNavigatorFactory(
                     publication = publication,
                     // Vertical CJK text uses horizontal viewport scrolling, not CSS-column pagination.
@@ -354,13 +478,34 @@ fun EpubReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
                         initialLocator = savedLocator,
                         initialPreferences = createEpubPreferences(fontSize, fontFamily, theme, lineHeight, margins, alignment, verticalText.takeUnless { it == "auto" }?.toBoolean(), verticalScroll),
                         listener = null,
-                        paginationListener = paginationListener,
                         configuration = EpubNavigatorFragment.Configuration(
                             selectionActionModeCallback = selectionCallback
                         )
                     )
+                // Pages are counted at the size the text has while the meter is showing.
+                var pageSize by remember(book.id) { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
+                val countKey = "${book.id}|$fontSize|$fontFamily|$lineHeight|$margins|$alignment|$verticalText|$verticalScroll|${pageSize.width}x${pageSize.height}"
+                val pageCounts = remember(countKey) {
+                    mutableStateListOf<Int>().apply { addAll(loadPageCounts(context, countKey, publication.readingOrder.size)) }
+                }
+                val storeCounts = { savePageCounts(context, countKey, pageCounts) }
                 Column(Modifier.weight(1f).fillMaxWidth()) {
-                Box(Modifier.weight(1f).fillMaxWidth()) {
+                Box(Modifier.weight(1f).fillMaxWidth().onSizeChanged { if (showReaderToolbar) pageSize = it }) {
+                if (positionList.isNotEmpty() && pageSize.width > 0 && UNCOUNTED in pageCounts) {
+                    // Drawn first and fully transparent, so it sits unseen beneath the real reader.
+                    val density = androidx.compose.ui.platform.LocalDensity.current
+                    androidx.compose.runtime.key(countKey) {
+                        PageCounter(
+                            publication,
+                            createEpubPreferences(fontSize, fontFamily, theme, lineHeight, margins, alignment, verticalText.takeUnless { it == "auto" }?.toBoolean(), verticalScroll),
+                            pageCounts,
+                            storeCounts,
+                            with(density) { Modifier.requiredSize(pageSize.width.toDp(), pageSize.height.toDp()) }
+                                .alpha(0f)
+                                .clearAndSetSemantics { }
+                        )
+                    }
+                }
                 AndroidFragment<EpubNavigatorFragment>(
                     modifier = Modifier.fillMaxSize(),
                     onUpdate = { fragment ->
@@ -404,7 +549,7 @@ fun EpubReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
                                 onClick = { if (index > 0) navigator?.go(positionList[index - 1]) },
                                 enabled = index > 0
                             ) { Icon(Icons.Default.ChevronLeft, "Previous reading position") }
-                            if (showReaderToolbar) Box(Modifier.weight(1f)) { PageMeter(index + 1, positionList.size) }
+                            if (showReaderToolbar) Box(Modifier.weight(1f)) { EpubPageMeter(navigator, publication, positionList, pageCounts, storeCounts, (index + 1) * 100 / positionList.size) }
                             else Spacer(Modifier.weight(1f))
                             if (verticalScroll) IconButton(
                                 onClick = { if (index < positionList.lastIndex) navigator?.go(positionList[index + 1]) },
