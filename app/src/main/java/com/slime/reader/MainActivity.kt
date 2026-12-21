@@ -56,6 +56,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -787,6 +788,7 @@ fun TxtReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
     var showReaderToolbar by remember(book.id) { mutableStateOf(true) }
     var translationSelection by remember { mutableStateOf("") }
     var highlightRevision by remember(book.id) { mutableIntStateOf(0) }
+    var viewportHeight by remember { mutableIntStateOf(0) }
     var fontFamily by remember { mutableStateOf(readerSettings.txtFontFamily) }
     var canvas by remember { mutableStateOf(readerSettings.txtCanvas) }
     var lineSpacing by remember { mutableIntStateOf(readerSettings.txtLineSpacing) }
@@ -834,7 +836,7 @@ fun TxtReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
         if (loadedText == null) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
         } else {
-            Box(Modifier.fillMaxSize()) {
+            Box(Modifier.weight(1f).fillMaxWidth().onSizeChanged { viewportHeight = it.height }) {
             AndroidView(
                 modifier = Modifier.fillMaxSize().verticalScroll(scrollState).padding(horizontal = 24.dp, vertical = 28.dp),
                 factory = { viewContext ->
@@ -939,6 +941,7 @@ fun TxtReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
                 )
             }
             }
+            if (showReaderToolbar) TxtPageMeter(scrollState, { viewportHeight }, pageTextColor)
         }
     }
 
@@ -980,6 +983,32 @@ fun TxtReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
             confirmButton = { TextButton(onClick = { showAppearance = false }) { Text("Done") } }
         )
     }
+}
+
+fun progressLabel(page: Int, total: Int): String = "${page * 100 / total}%  $page/$total"
+
+@Composable
+fun PageMeter(page: Int, total: Int, color: Color = Color.Unspecified) {
+    Text(
+        progressLabel(page, total),
+        color = color,
+        fontSize = 12.sp,
+        fontWeight = FontWeight.Medium,
+        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)
+    )
+}
+
+// TXT files have no pages, so one screenful counts as a page.
+// Scroll state is read here so scrolling doesn't redraw the whole reader.
+@Composable
+private fun TxtPageMeter(scroll: androidx.compose.foundation.ScrollState, viewportHeight: () -> Int, color: Color) {
+    val height = viewportHeight()
+    val maximum = scroll.maxValue
+    if (height <= 0 || maximum == Int.MAX_VALUE) return
+    val total = (maximum + height - 1) / height + 1
+    val page = if (scroll.value >= maximum) total else (scroll.value / height + 1).coerceAtMost(total)
+    PageMeter(page, total, color)
 }
 
 data class PdfPageResult(val bitmap: Bitmap?, val pageCount: Int, val error: String? = null)
@@ -1082,7 +1111,7 @@ fun PdfReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
                         IconButton(onClick = { if (pageIndex > 0) pageIndex-- }, enabled = pageIndex > 0) {
                             Icon(Icons.Default.ChevronLeft, "Previous page")
                         }
-                        TextButton(onClick = { showPageJump = true }) { Text("Page ${pageIndex + 1} of ${pageResult!!.pageCount}", fontWeight = FontWeight.Medium) }
+                        if (showReaderToolbar) TextButton(onClick = { showPageJump = true }) { Text(progressLabel(pageIndex + 1, pageResult!!.pageCount), fontWeight = FontWeight.Medium) }
                         IconButton(
                             onClick = { if (pageIndex < pageResult!!.pageCount - 1) pageIndex++ },
                             enabled = pageIndex < pageResult!!.pageCount - 1

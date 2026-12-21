@@ -617,6 +617,13 @@ private fun MangaCover(url: String, modifier: Modifier = Modifier) {
 
 
 @Composable
+private fun MangaPageMeter(state: androidx.compose.foundation.lazy.LazyListState, total: Int) {
+    val page = if (!state.canScrollForward && state.firstVisibleItemIndex > 0) total
+        else (state.firstVisibleItemIndex + 1).coerceAtMost(total)
+    PageMeter(page, total)
+}
+
+@Composable
 private fun MangaDexChapterReaderScreen(
     chapter: MangaChapterRecord,
     onBack: () -> Unit,
@@ -628,6 +635,8 @@ private fun MangaDexChapterReaderScreen(
     var pageCount by remember(chapter.id) { mutableIntStateOf(0) }
     val context = androidx.compose.ui.platform.LocalContext.current
     var localPages by remember(chapter.id) { mutableStateOf(false) }
+    var showPageMeter by remember { mutableStateOf(true) }
+    val pageListState = androidx.compose.foundation.lazy.rememberLazyListState()
     val externalChapter = !chapter.sourceUrl.contains("mangadex.org/chapter/") && chapter.localPath.isBlank()
     LaunchedEffect(chapter.id, chapter.localPath) {
         loading = true
@@ -664,7 +673,7 @@ private fun MangaDexChapterReaderScreen(
                 Text(chapter.title, fontWeight = FontWeight.SemiBold, maxLines = 1)
                 Text((if (localPages) "Offline copy" else "Online chapter") + " • ${chapter.groupName.ifBlank { "Scanlation group" }}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
             }
-            if (pageCount > 0) Text("$pageCount pages", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (pageCount > 0) TextButton(onClick = { showPageMeter = !showPageMeter }) { Text(if (showPageMeter) "Hide" else "Show") }
         }
         HorizontalDivider()
         when {
@@ -689,7 +698,8 @@ private fun MangaDexChapterReaderScreen(
                 }
             }
             else -> LazyColumn(
-                modifier = Modifier.fillMaxSize(),
+                state = pageListState,
+                modifier = Modifier.weight(1f).fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(3.dp),
                 contentPadding = PaddingValues(bottom = 24.dp)
             ) {
@@ -698,6 +708,7 @@ private fun MangaDexChapterReaderScreen(
                 }
             }
         }
+        if (showPageMeter && !loading && error == null && pages.isNotEmpty()) MangaPageMeter(pageListState, pages.size)
     }
 }
 

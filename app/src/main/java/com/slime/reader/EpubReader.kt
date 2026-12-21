@@ -10,6 +10,7 @@ import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -391,7 +392,7 @@ fun EpubReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
                     )
                 }
                 }
-                if (verticalScroll && positionList.isNotEmpty()) {
+                if (positionList.isNotEmpty() && (verticalScroll || showReaderToolbar)) {
                     val index = ((currentPosition ?: 1) - 1).coerceIn(0, positionList.lastIndex)
                     Surface(shadowElevation = 3.dp) {
                         Row(
@@ -399,15 +400,13 @@ fun EpubReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            IconButton(
+                            if (verticalScroll) IconButton(
                                 onClick = { if (index > 0) navigator?.go(positionList[index - 1]) },
                                 enabled = index > 0
                             ) { Icon(Icons.Default.ChevronLeft, "Previous reading position") }
-                            Text(
-                                "Position ${index + 1} of ${positionList.size}",
-                                style = MaterialTheme.typography.labelLarge
-                            )
-                            IconButton(
+                            if (showReaderToolbar) Box(Modifier.weight(1f)) { PageMeter(index + 1, positionList.size) }
+                            else Spacer(Modifier.weight(1f))
+                            if (verticalScroll) IconButton(
                                 onClick = { if (index < positionList.lastIndex) navigator?.go(positionList[index + 1]) },
                                 enabled = index < positionList.lastIndex
                             ) { Icon(Icons.Default.ChevronRight, "Next reading position") }
