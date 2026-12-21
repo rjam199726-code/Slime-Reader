@@ -1030,6 +1030,8 @@ fun PdfReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
     val metrics = context.resources.displayMetrics
     val targetWidth = (metrics.widthPixels - 16 * metrics.density).toInt().coerceAtLeast(1)
     val pageScroll = rememberScrollState()
+    val pdfPreferences = remember { context.getSharedPreferences("pdf_reader", android.content.Context.MODE_PRIVATE) }
+    var inverted by remember { mutableStateOf(pdfPreferences.getBoolean("inverted", false)) }
     LaunchedEffect(pageIndex) { pageScroll.scrollTo(0) }
     val pageResult by produceState<PdfPageResult?>(null, book.id, pageIndex, retry, targetWidth) {
         value = withContext(Dispatchers.IO) {
@@ -1077,6 +1079,10 @@ fun PdfReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
                 Text(book.name, Modifier.weight(1f), maxLines = 1, fontWeight = FontWeight.SemiBold)
                 IconButton(onClick = { showAnnotations = true }) { Icon(Icons.Default.Bookmarks, "Highlights, bookmarks and notes") }
                 IconButton(onClick = { showVocabulary = true }) { Icon(Icons.Default.Translate, "Vocabulary and translations") }
+                IconButton(onClick = {
+                    inverted = !inverted
+                    pdfPreferences.edit().putBoolean("inverted", inverted).apply()
+                }) { Icon(Icons.Default.InvertColors, if (inverted) "Show original colors" else "Invert colors") }
                 TextButton(onClick = { showReaderToolbar = false }) { Text("Hide") }
             }
         }
@@ -1094,7 +1100,7 @@ fun PdfReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
             }
             else -> {
                 Box(
-                    Modifier.weight(1f).fillMaxWidth().background(Color(0xFF454047))
+                    Modifier.weight(1f).fillMaxWidth().background(if (inverted) Color.Black else Color(0xFF454047))
                         .pointerInput(book.id) {
                             var distance = 0f
                             detectHorizontalDragGestures(
@@ -1118,7 +1124,15 @@ fun PdfReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
                             bitmap = bitmap.asImageBitmap(),
                             contentDescription = "PDF page ${pageIndex + 1}",
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 12.dp),
-                            contentScale = ContentScale.FillWidth
+                            contentScale = ContentScale.FillWidth,
+                            colorFilter = if (inverted) androidx.compose.ui.graphics.ColorFilter.colorMatrix(
+                                androidx.compose.ui.graphics.ColorMatrix(floatArrayOf(
+                                    -1f, 0f, 0f, 0f, 255f,
+                                    0f, -1f, 0f, 0f, 255f,
+                                    0f, 0f, -1f, 0f, 255f,
+                                    0f, 0f, 0f, 1f, 0f
+                                ))
+                            ) else null
                         )
                     }
                     if (!showReaderToolbar) {

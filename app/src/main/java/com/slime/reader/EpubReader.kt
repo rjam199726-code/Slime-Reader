@@ -28,6 +28,7 @@ import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.InvertColors
 import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
@@ -374,6 +375,10 @@ fun EpubReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
                 Text(book.name, Modifier.weight(1f), maxLines = 1, fontWeight = FontWeight.SemiBold)
                 IconButton(onClick = { showAnnotations = true }) { Icon(Icons.Default.Bookmarks, "Highlights, bookmarks and notes") }
                 IconButton(onClick = { showVocabulary = true }) { Icon(Icons.Default.Translate, "Vocabulary and translations") }
+                IconButton(onClick = {
+                    theme = if (theme == "dark") "light" else "dark"
+                    readerSettings.epubTheme = theme
+                }) { Icon(Icons.Default.InvertColors, if (theme == "dark") "Show light page" else "Invert colors") }
                 IconButton(onClick = { showAppearance = true }) { Icon(Icons.Default.Tune, "Reading appearance") }
                 TextButton(onClick = { showReaderToolbar = false }) { Text("Hide") }
                 IconButton(
