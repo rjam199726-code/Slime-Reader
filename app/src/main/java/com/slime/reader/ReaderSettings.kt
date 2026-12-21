@@ -17,6 +17,10 @@ class ReaderSettings(context: Context) {
         get() = preferences.getBoolean("grid_layout", true)
         set(value) { preferences.edit().putBoolean("grid_layout", value).apply() }
 
+    var sortOrder: String
+        get() = preferences.getString("sort_order", "Recently added") ?: "Recently added"
+        set(value) { preferences.edit().putString("sort_order", value).apply() }
+
     var txtFontSize: Int
         get() = preferences.getInt("txt_font_size", 18).coerceIn(12, 32)
         set(value) { preferences.edit().putInt("txt_font_size", value.coerceIn(12, 32)).apply() }
