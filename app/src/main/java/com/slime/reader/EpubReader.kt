@@ -44,6 +44,8 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -68,6 +70,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.fragment.app.FragmentActivity
 import androidx.fragment.compose.AndroidFragment
 import kotlinx.coroutines.Dispatchers
@@ -293,7 +296,7 @@ private fun createEpubPreferences(
 
 @OptIn(ExperimentalReadiumApi::class, ExperimentalMaterial3Api::class)
 @Composable
-fun EpubReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
+fun EpubReader(book: Book, database: LibraryDatabase, onBack: () -> Unit, onRemoved: () -> Unit = onBack, onLocateFile: () -> Unit = {}) {
     TrackReadingSession(book.id, database)
     val context = LocalContext.current
     val activity = context as? FragmentActivity
@@ -419,6 +422,10 @@ fun EpubReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
             ) {
                 Text("Couldn't open this EPUB", fontWeight = FontWeight.Bold)
                 Text(loadResult!!.error!!, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("The file may have been moved or renamed. Choose it again to keep your progress, highlights and shelves.", fontSize = 13.sp)
+                Button(onClick = onLocateFile) { Text("Choose the file again") }
+                OutlinedButton(onClick = { database.removeBook(book.id); onRemoved() }) { Text("Remove from library") }
+                TextButton(onClick = onBack) { Text("Back") }
             }
             activity == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text("The EPUB reader needs an Android Fragment host.")

@@ -124,6 +124,13 @@ class LibraryDatabase(private val appContext: Context) : SQLiteOpenHelper(appCon
         writableDatabase.insertWithOnConflict("book_collections", null, values, SQLiteDatabase.CONFLICT_IGNORE)
     }
 
+    // Points a book at a new file. Progress, shelves and highlights stay attached to the book.
+    // Returns false if another library entry already uses that file.
+    fun updateBookUri(bookId: Long, uri: String): Boolean {
+        val values = ContentValues().apply { put("uri", uri) }
+        return writableDatabase.updateWithOnConflict("books", values, "id = ?", arrayOf(bookId.toString()), SQLiteDatabase.CONFLICT_IGNORE) > 0
+    }
+
     fun updateCover(bookId: Long, coverUri: String) {
         val values = ContentValues().apply { put("cover_uri", coverUri) }
         writableDatabase.update("books", values, "id = ?", arrayOf(bookId.toString()))
@@ -279,6 +286,8 @@ class LibraryDatabase(private val appContext: Context) : SQLiteOpenHelper(appCon
         writableDatabase.delete("reading_progress", "book_id = ?", arrayOf(id.toString()))
         writableDatabase.delete("epub_progress", "book_id = ?", arrayOf(id.toString()))
         writableDatabase.delete("book_progress", "book_id = ?", arrayOf(id.toString()))
+        writableDatabase.delete("book_collections", "book_id = ?", arrayOf(id.toString()))
+        writableDatabase.delete("annotations", "book_id = ?", arrayOf(id.toString()))
         writableDatabase.delete("books", "id = ?", arrayOf(id.toString()))
     }
 

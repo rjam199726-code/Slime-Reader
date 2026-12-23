@@ -154,6 +154,10 @@ fun SlimeReaderApp() {
     var selectionMode by remember { mutableStateOf(false) }
     var selectedBookIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
     var showBulkShelfDialog by remember { mutableStateOf(false) }
+    var showBulkRemove by remember { mutableStateOf(false) }
+    fun reloadBooks() {
+        books = database.getBooks().map { row -> Book(row.id, row.name, Uri.parse(row.uri), row.format, row.coverUri, row.author, row.series, row.genre, row.publisher, row.readingStatus, row.progressPercent, row.lastReadAt, row.manualOrder) }
+    }
     var bulkShelfIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
     var formatFilter by remember { mutableStateOf("All formats") }
     var statusFilter by remember(activeCollectionId) { mutableStateOf(readerSettings.getStatusFilter(activeCollectionId)) }
@@ -218,6 +222,23 @@ fun SlimeReaderApp() {
         }
     }
 
+    var relocatingBookId by rememberSaveable { mutableStateOf(-1L) }
+    val relocatePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val bookId = relocatingBookId
+        if (uri != null && bookId >= 0) {
+            try {
+                context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            } catch (_: SecurityException) { }
+            if (database.updateBookUri(bookId, uri.toString())) {
+                reloadBooks()
+                selected = books.firstOrNull { it.id == bookId } // reopens the book from the new file
+            } else {
+                Toast.makeText(context, "That file is already in your library as another book.", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+    val locateFile = { book: Book -> relocatingBookId = book.id; relocatePicker.launch(arrayOf("*/*")) }
+
     val backupImporter = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) pendingRestoreUri = uri
     }
@@ -241,9 +262,9 @@ fun SlimeReaderApp() {
                 if (selected!!.format == "TXT") {
                     TxtReader(book = selected!!, database = database, onBack = { selected = null })
                 } else if (selected!!.format == "PDF") {
-                    PdfReader(book = selected!!, database = database, onBack = { selected = null })
+                    androidx.compose.runtime.key(selected!!.uri) { PdfReader(book = selected!!, database = database, onBack = { selected = null }, onLocateFile = { locateFile(selected!!) }) }
                 } else if (selected!!.format == "EPUB") {
-                    EpubReader(book = selected!!, database = database, onBack = { selected = null })
+                    androidx.compose.runtime.key(selected!!.uri) { EpubReader(book = selected!!, database = database, onBack = { selected = null }, onRemoved = { reloadBooks(); selected = null }, onLocateFile = { locateFile(selected!!) }) }
                 } else {
                     Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                         IconButton(onClick = { selected = null }) { Icon(Icons.Default.ArrowBack, "Back") }
@@ -442,6 +463,13 @@ fun SlimeReaderApp() {
                                     modifier = Modifier.size(32.dp)
                                 ) {
                                     Icon(Icons.Default.FolderSpecial, "Add selected books to shelves", modifier = Modifier.size(19.dp))
+                                }
+                                IconButton(
+                                    onClick = { showBulkRemove = true },
+                                    enabled = selectedBookIds.isNotEmpty(),
+                                    modifier = Modifier.size(32.dp)
+                                ) {
+                                    Icon(Icons.Default.DeleteOutline, "Remove selected books from library", modifier = Modifier.size(19.dp))
                                 }
                             }
                         }
@@ -697,7 +725,7 @@ fun SlimeReaderApp() {
             )
         }
         if (editingBook != null) {
-            BookMetadataDialog(editingBook!!, collections, database.getBookCollectionIds(editingBook!!.id), onDismiss = { editingBook = null }, onChangeCover = {
+            BookMetadataDialog(editingBook!!, collections, database.getBookCollectionIds(editingBook!!.id), onDismiss = { editingBook = null }, onRemove = { bookToRemove = editingBook; editingBook = null }, onChangeCover = {
                 coverBookId = editingBook!!.id
                 coverPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
             }) { title, author, series, genre, publisher, readingStatus, collectionIds ->
@@ -705,6 +733,23 @@ fun SlimeReaderApp() {
                 books = database.getBooks().map { row -> Book(row.id, row.name, Uri.parse(row.uri), row.format, row.coverUri, row.author, row.series, row.genre, row.publisher, row.readingStatus, row.progressPercent, row.lastReadAt, row.manualOrder) }
                 editingBook = null
             }
+        }
+        if (showBulkRemove) {
+            AlertDialog(
+                onDismissRequest = { showBulkRemove = false },
+                title = { Text("Remove ${selectedBookIds.size} books?") },
+                text = { Text("The original files will not be deleted. Only their library entries will be removed.") },
+                confirmButton = {
+                    TextButton(onClick = {
+                        selectedBookIds.forEach { database.removeBook(it) }
+                        reloadBooks()
+                        selectedBookIds = emptySet()
+                        selectionMode = false
+                        showBulkRemove = false
+                    }) { Text("Remove") }
+                },
+                dismissButton = { TextButton(onClick = { showBulkRemove = false }) { Text("Cancel") } }
+            )
         }
         if (bookToRemove != null) {
             AlertDialog(
@@ -1046,7 +1091,7 @@ private fun TxtPageMeter(scroll: androidx.compose.foundation.ScrollState, viewpo
 data class PdfPageResult(val bitmap: Bitmap?, val pageCount: Int, val error: String? = null)
 
 @Composable
-fun PdfReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
+fun PdfReader(book: Book, database: LibraryDatabase, onBack: () -> Unit, onLocateFile: () -> Unit = {}) {
     TrackReadingSession(book.id, database)
     val context = LocalContext.current
     var pageIndex by remember(book.id) { mutableIntStateOf(database.getProgress(book.id)) }
@@ -1135,6 +1180,8 @@ fun PdfReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
                 Icon(Icons.Default.PictureAsPdf, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(48.dp))
                 Text("Couldn't open this PDF", fontWeight = FontWeight.Bold)
                 Text(pageResult!!.error!!, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("If the file was moved or renamed, choose it again to keep your progress.", fontSize = 13.sp)
+                Button(onClick = onLocateFile) { Text("Choose the file again") }
                 Button(onClick = { retry++ }) { Text("Try again") }
             }
             else -> {
@@ -1334,7 +1381,7 @@ private fun scanBookFolder(context: android.content.Context, tree: Uri): List<Ur
     return found
 }
 @Composable
-fun BookMetadataDialog(book: Book, collections: List<CollectionRecord>, initialCollectionIds: Set<Long>, onDismiss: () -> Unit, onChangeCover: () -> Unit, onSave: (String, String, String, String, String, String, Set<Long>) -> Unit) {
+fun BookMetadataDialog(book: Book, collections: List<CollectionRecord>, initialCollectionIds: Set<Long>, onDismiss: () -> Unit, onRemove: () -> Unit, onChangeCover: () -> Unit, onSave: (String, String, String, String, String, String, Set<Long>) -> Unit) {
     var title by remember(book.id) { mutableStateOf(book.name) }
     var author by remember(book.id) { mutableStateOf(book.author) }
     var series by remember(book.id) { mutableStateOf(book.series) }
@@ -1382,7 +1429,12 @@ fun BookMetadataDialog(book: Book, collections: List<CollectionRecord>, initialC
             }
         },
         confirmButton = { TextButton(onClick = { onSave(title.ifBlank { book.name }, author, series, genre, publisher, readingStatus, selectedCollectionIds.toSet()) }, enabled = title.isNotBlank()) { Text("Save") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+        dismissButton = {
+            Row {
+                TextButton(onClick = onRemove) { Text("Remove from library", color = MaterialTheme.colorScheme.error) }
+                TextButton(onClick = onDismiss) { Text("Cancel") }
+            }
+        }
     )
 }
 
