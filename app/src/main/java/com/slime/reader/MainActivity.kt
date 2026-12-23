@@ -170,6 +170,64 @@ fun SlimeReaderApp() {
     var readingStats by remember { mutableStateOf(database.getReadingStats()) }
     var pendingRestoreUri by remember { mutableStateOf<Uri?>(null) }
 
+    var refreshing by remember { mutableStateOf(false) }
+    val refreshScope = rememberCoroutineScope()
+    // Rebuilds covers that have gone missing (for example after moving to a new phone) and, when
+    // asked, fills in details the library doesn't have yet. Details you already entered are kept.
+    fun refreshLibrary(coversOnly: Boolean, quiet: Boolean) {
+        if (refreshing) return
+        refreshing = true
+        refreshScope.launch {
+            var coversFixed = 0
+            var detailsFilled = 0
+            var unreadable = 0
+            withContext(Dispatchers.IO) {
+                fun coverWorks(cover: String?): Boolean = cover != null && try {
+                    val uri = Uri.parse(cover)
+                    if (uri.scheme == "file") java.io.File(uri.path.orEmpty()).exists()
+                    else context.contentResolver.openInputStream(uri)?.use { true } ?: false
+                } catch (_: Exception) { false }
+
+                books.forEach { book ->
+                    // At startup only repair covers that used to exist. A manual refresh also tries books without one.
+                    val needsCover = !coverWorks(book.coverUri) && (!coversOnly || !quiet || book.coverUri != null)
+                    if (needsCover) {
+                        val cover = CoverExtractor.createCover(context, book.uri, book.format.lowercase())
+                        if (cover != null) { database.updateCover(book.id, cover.toString()); coversFixed++ }
+                        else if (!quiet) unreadable++
+                    }
+                    if (!coversOnly && book.format == "EPUB") {
+                        val details = EpubMetadataWriter.read(context, book.uri)
+                        if (details == null) {
+                            if (!needsCover) unreadable++
+                        } else {
+                            val looksLikeFileName = book.name.lowercase().let { it.endsWith(".epub") || it.endsWith(".pdf") || it.endsWith(".txt") }
+                            val title = if (looksLikeFileName && details.title.isNotBlank()) details.title else book.name
+                            val author = book.author.ifBlank { details.author }
+                            val series = book.series.ifBlank { details.series }
+                            val genre = book.genre.ifBlank { details.genre }
+                            val publisher = book.publisher.ifBlank { details.publisher }
+                            if (title != book.name || author != book.author || series != book.series || genre != book.genre || publisher != book.publisher) {
+                                database.updateBookMetadata(book.id, title, author, series, genre, publisher)
+                                detailsFilled++
+                            }
+                        }
+                    }
+                }
+            }
+            reloadBooks()
+            refreshing = false
+            if (!quiet) {
+                Toast.makeText(
+                    context,
+                    "Covers rebuilt: $coversFixed. Details filled in: $detailsFilled." + if (unreadable > 0) " $unreadable book(s) couldn't be read. Their files may be missing." else "",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
+    }
+    LaunchedEffect(Unit) { refreshLibrary(coversOnly = true, quiet = true) }
+
     fun importFromFolder(uri: Uri) {
         val name = context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null } ?: "Imported book"
         val ext = name.substringAfterLast(".", "").lowercase()
@@ -218,6 +276,43 @@ fun SlimeReaderApp() {
                 Toast.makeText(context, "Slime Reader backup saved.", Toast.LENGTH_LONG).show()
             } catch (error: Exception) {
                 Toast.makeText(context, "Backup failed: ${error.message}", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    var offerFileEdit by remember { mutableStateOf<Pair<Book, EpubMetadataWriter.Changes>?>(null) }
+    var needsWriteAccess by remember { mutableStateOf<Pair<Book, EpubMetadataWriter.Changes>?>(null) }
+    val fileEditScope = rememberCoroutineScope()
+    fun writeToFile(book: Book, changes: EpubMetadataWriter.Changes) {
+        fileEditScope.launch {
+            when (val outcome = withContext(Dispatchers.IO) { EpubMetadataWriter.apply(context, book.id, book.uri, changes) }) {
+                EpubMetadataWriter.Outcome.Saved -> Toast.makeText(context, "Saved into the book file.", Toast.LENGTH_LONG).show()
+                EpubMetadataWriter.Outcome.NeedsWriteAccess -> needsWriteAccess = book to changes
+                is EpubMetadataWriter.Outcome.Failed -> Toast.makeText(context, outcome.reason, Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+    val writeAccessPicker = rememberLauncherForActivityResult(object : ActivityResultContracts.OpenDocument() {
+        override fun createIntent(context: android.content.Context, input: Array<String>) =
+            super.createIntent(context, input).addFlags(
+                android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                    android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                    android.content.Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+            )
+    }) { uri ->
+        val pending = needsWriteAccess
+        needsWriteAccess = null
+        if (uri != null && pending != null) {
+            if (uri != pending.first.uri) {
+                Toast.makeText(context, "That's a different file. Nothing was changed.", Toast.LENGTH_LONG).show()
+            } else {
+                try {
+                    context.contentResolver.takePersistableUriPermission(
+                        uri,
+                        android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                    )
+                } catch (_: SecurityException) { }
+                writeToFile(pending.first, pending.second)
             }
         }
     }
@@ -338,6 +433,12 @@ fun SlimeReaderApp() {
                             Icon(Icons.Default.Restore, null)
                             Spacer(Modifier.width(4.dp))
                             Text("Restore")
+                        }
+                        Spacer(Modifier.width(4.dp))
+                        OutlinedButton(onClick = { refreshLibrary(coversOnly = false, quiet = false) }, enabled = !refreshing) {
+                            Icon(Icons.Default.Refresh, null)
+                            Spacer(Modifier.width(4.dp))
+                            Text(if (refreshing) "Refreshing…" else "Refresh")
                         }
                         Spacer(Modifier.width(6.dp))
                         Button(onClick = { picker.launch(arrayOf("application/epub+zip", "application/pdf", "text/plain", "*/*")) }) {
@@ -729,10 +830,54 @@ fun SlimeReaderApp() {
                 coverBookId = editingBook!!.id
                 coverPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
             }) { title, author, series, genre, publisher, readingStatus, collectionIds ->
-                editingBook?.let { database.updateBookMetadata(it.id, title, author, series, genre, publisher); database.updateReadingStatus(it.id, readingStatus); database.setBookCollections(it.id, collectionIds) }
+                editingBook?.let { original ->
+                    database.updateBookMetadata(original.id, title, author, series, genre, publisher); database.updateReadingStatus(original.id, readingStatus); database.setBookCollections(original.id, collectionIds)
+                    if (original.format == "EPUB") {
+                        fun changed(old: String, new: String) = if (old.trim() != new.trim()) new.trim() else null
+                        val changes = EpubMetadataWriter.Changes(
+                            title = changed(original.name, title), author = changed(original.author, author), series = changed(original.series, series),
+                            genre = changed(original.genre, genre), publisher = changed(original.publisher, publisher)
+                        )
+                        if (!changes.isEmpty) offerFileEdit = original to changes
+                    }
+                }
                 books = database.getBooks().map { row -> Book(row.id, row.name, Uri.parse(row.uri), row.format, row.coverUri, row.author, row.series, row.genre, row.publisher, row.readingStatus, row.progressPercent, row.lastReadAt, row.manualOrder) }
                 editingBook = null
             }
+        }
+        offerFileEdit?.let { (book, changes) ->
+            val list = listOfNotNull(
+                changes.title?.let { "Title: ${it.ifBlank { "(none)" }}" }, changes.author?.let { "Author: ${it.ifBlank { "(none)" }}" },
+                changes.series?.let { "Series: ${it.ifBlank { "(none)" }}" }, changes.genre?.let { "Genre: ${it.ifBlank { "(none)" }}" },
+                changes.publisher?.let { "Publisher: ${it.ifBlank { "(none)" }}" }
+            ).joinToString("\n")
+            AlertDialog(
+                onDismissRequest = { offerFileEdit = null },
+                title = { Text("Update the book file too?") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Your changes are saved in Slime Reader:")
+                        Text(list, fontWeight = FontWeight.Medium)
+                        Text(
+                            "You can also write them into the EPUB itself so other reading apps show the same details. " +
+                                "They're saved in the standard places those apps read, and nothing else in the book changes. " +
+                                "Slime Reader keeps a copy of the original file.",
+                            fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                },
+                confirmButton = { TextButton(onClick = { offerFileEdit = null; writeToFile(book, changes) }) { Text("Update file") } },
+                dismissButton = { TextButton(onClick = { offerFileEdit = null }) { Text("Only in this app") } }
+            )
+        }
+        needsWriteAccess?.let { (book, _) ->
+            AlertDialog(
+                onDismissRequest = { needsWriteAccess = null },
+                title = { Text("Allow editing this file") },
+                text = { Text("Android needs your permission before Slime Reader can change this book's file. Choose the same file (\"${book.name}\") on the next screen.") },
+                confirmButton = { TextButton(onClick = { writeAccessPicker.launch(arrayOf("application/epub+zip", "*/*")) }) { Text("Choose file") } },
+                dismissButton = { TextButton(onClick = { needsWriteAccess = null }) { Text("Cancel") } }
+            )
         }
         if (showBulkRemove) {
             AlertDialog(

@@ -13,7 +13,8 @@ import java.util.zip.ZipFile
 object CoverExtractor {
     fun createCover(context: Context, uri: Uri, extension: String): Uri? {
         return try {
-        val output = File(context.cacheDir, "cover_${uri.toString().hashCode()}.jpg")
+        // Kept with the app's files, not the cache, so Android clearing the cache doesn't erase covers.
+        val output = File(File(context.filesDir, "covers").apply { mkdirs() }, "cover_${uri.toString().hashCode()}.jpg")
         if (output.exists()) return Uri.fromFile(output)
         when (extension) {
             "pdf" -> {
