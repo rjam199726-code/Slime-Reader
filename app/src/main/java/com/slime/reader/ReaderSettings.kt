@@ -25,6 +25,10 @@ class ReaderSettings(context: Context) {
         preferences.edit().putString(if (shelfId == null) "sort_order" else "sort_order_$shelfId", value).apply()
     }
 
+    var homeIconsOnly: Boolean
+        get() = preferences.getBoolean("home_icons_only", false)
+        set(value) { preferences.edit().putBoolean("home_icons_only", value).apply() }
+
     fun getStatusFilter(shelfId: Long?): String =
         preferences.getString("status_filter_${shelfId ?: "all"}", null) ?: "All statuses"
 

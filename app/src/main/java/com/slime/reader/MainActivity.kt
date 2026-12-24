@@ -24,12 +24,17 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.compose.runtime.saveable.rememberSaveable
 import kotlinx.coroutines.launch
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -150,6 +155,9 @@ fun SlimeReaderApp() {
     var selected by remember { mutableStateOf<Book?>(null) }
     var editingBook by remember { mutableStateOf<Book?>(null) }
     var sortBy by remember(activeCollectionId) { mutableStateOf(readerSettings.getSortOrder(activeCollectionId)) }
+    // Books can only be dragged after tapping "Rearrange books", and the new order is kept only when it is saved.
+    var rearranging by remember(activeCollectionId, sortBy) { mutableStateOf(false) }
+    var rearrangeSession by remember { mutableIntStateOf(0) }
     var shelfOrderRevision by remember { mutableIntStateOf(0) }
     var selectionMode by remember { mutableStateOf(false) }
     var selectedBookIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
@@ -167,10 +175,12 @@ fun SlimeReaderApp() {
     var showStats by remember { mutableStateOf(false) }
     var showVocabulary by remember { mutableStateOf(false) }
     var showMangaLibrary by remember { mutableStateOf(false) }
+    var iconsOnly by remember { mutableStateOf(readerSettings.homeIconsOnly) }
     // Back steps out one level at a time and only leaves the app from the main library.
-    BackHandler(enabled = !showMangaLibrary && (selected != null || showStats || showVocabulary || selectionMode || activeCollectionId != null)) {
+    BackHandler(enabled = !showMangaLibrary && (selected != null || showStats || showVocabulary || selectionMode || rearranging || activeCollectionId != null)) {
         when {
             selected != null -> selected = null
+            rearranging -> { rearranging = false; rearrangeSession++ }
             showStats -> showStats = false
             showVocabulary -> showVocabulary = false
             selectionMode -> { selectionMode = false; selectedBookIds = emptySet() }
@@ -361,22 +371,34 @@ fun SlimeReaderApp() {
 
     MaterialTheme(colorScheme = slimeColorScheme(dark, themeColor)) {
         Surface(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-            if (showMangaLibrary) {
+            val screen: Any = when { showMangaLibrary -> "manga"; selected != null -> selected!!; else -> "library" }
+            AnimatedContent(
+                targetState = screen,
+                transitionSpec = {
+                    val deeper = targetState is Book || (targetState == "manga" && initialState == "library")
+                    val shift = if (deeper) 1 else -1
+                    (slideInHorizontally(tween(300)) { shift * it / 10 } + fadeIn(tween(300))) togetherWith
+                        (slideOutHorizontally(tween(300)) { -shift * it / 10 } + fadeOut(tween(200)))
+                },
+                label = "screen"
+            ) { target ->
+            Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
+            if (target == "manga") {
                 MangaLibraryScreen(database = mangaDatabase, onBack = { showMangaLibrary = false })
-            } else if (selected != null) {
-                if (selected!!.format == "TXT") {
-                    TxtReader(book = selected!!, database = database, onBack = { selected = null })
-                } else if (selected!!.format == "PDF") {
-                    androidx.compose.runtime.key(selected!!.uri) { PdfReader(book = selected!!, database = database, onBack = { selected = null }, onLocateFile = { locateFile(selected!!) }) }
-                } else if (selected!!.format == "EPUB") {
-                    androidx.compose.runtime.key(selected!!.uri) { EpubReader(book = selected!!, database = database, onBack = { selected = null }, onRemoved = { reloadBooks(); selected = null }, onLocateFile = { locateFile(selected!!) }) }
+            } else if (target is Book) {
+                if (target.format == "TXT") {
+                    TxtReader(book = target, database = database, onBack = { selected = null })
+                } else if (target.format == "PDF") {
+                    androidx.compose.runtime.key(target.uri) { PdfReader(book = target, database = database, onBack = { selected = null }, onLocateFile = { locateFile(target) }) }
+                } else if (target.format == "EPUB") {
+                    androidx.compose.runtime.key(target.uri) { EpubReader(book = target, database = database, onBack = { selected = null }, onRemoved = { reloadBooks(); selected = null }, onLocateFile = { locateFile(target) }) }
                 } else {
                     Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                         IconButton(onClick = { selected = null }) { Icon(Icons.Default.ArrowBack, "Back") }
-                        Text(selected!!.name, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                        BookCover(selected!!, Modifier.fillMaxWidth().height(180.dp))
+                        Text(target.name, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                        BookCover(target, Modifier.fillMaxWidth().height(180.dp))
                         Text("This format is not supported by the current reader yet.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Button(onClick = { bookToRemove = selected }) { Icon(Icons.Default.DeleteOutline, null); Spacer(Modifier.width(8.dp)); Text("Remove from library") }
+                        Button(onClick = { bookToRemove = target }) { Icon(Icons.Default.DeleteOutline, null); Spacer(Modifier.width(8.dp)); Text("Remove from library") }
                     }
                 }
             } else {
@@ -421,41 +443,21 @@ fun SlimeReaderApp() {
                             Icon(if (grid) Icons.Default.ViewList else Icons.Default.GridView, "Change layout")
                         }
                         Spacer(Modifier.width(4.dp))
-                        OutlinedButton(onClick = { showMangaLibrary = true }) {
-                            Icon(Icons.Default.MenuBook, null)
-                            Spacer(Modifier.width(4.dp))
-                            Text("Manga")
+                        IconButton(onClick = { iconsOnly = !iconsOnly; readerSettings.homeIconsOnly = iconsOnly }) {
+                            Icon(if (iconsOnly) Icons.Default.Label else Icons.Default.LabelOff, if (iconsOnly) "Show button names" else "Icons only")
                         }
                         Spacer(Modifier.width(4.dp))
-                        OutlinedButton(onClick = { folderPicker.launch(null) }) {
-                            Icon(Icons.Default.FolderOpen, null)
-                            Spacer(Modifier.width(4.dp))
-                            Text("Folder")
-                        }
+                        HomeAction("Manga", Icons.Default.MenuBook, iconsOnly) { showMangaLibrary = true }
                         Spacer(Modifier.width(4.dp))
-                        OutlinedButton(onClick = { backupExporter.launch("slime-reader-backup.db") }) {
-                            Icon(Icons.Default.SaveAlt, null)
-                            Spacer(Modifier.width(4.dp))
-                            Text("Backup")
-                        }
+                        HomeAction("Folder", Icons.Default.FolderOpen, iconsOnly) { folderPicker.launch(null) }
                         Spacer(Modifier.width(4.dp))
-                        OutlinedButton(onClick = { backupImporter.launch(arrayOf("application/octet-stream", "application/x-sqlite3", "*/*")) }) {
-                            Icon(Icons.Default.Restore, null)
-                            Spacer(Modifier.width(4.dp))
-                            Text("Restore")
-                        }
+                        HomeAction("Backup", Icons.Default.SaveAlt, iconsOnly) { backupExporter.launch("slime-reader-backup.db") }
                         Spacer(Modifier.width(4.dp))
-                        OutlinedButton(onClick = { refreshLibrary(coversOnly = false, quiet = false) }, enabled = !refreshing) {
-                            Icon(Icons.Default.Refresh, null)
-                            Spacer(Modifier.width(4.dp))
-                            Text(if (refreshing) "Refreshing…" else "Refresh")
-                        }
+                        HomeAction("Restore", Icons.Default.Restore, iconsOnly) { backupImporter.launch(arrayOf("application/octet-stream", "application/x-sqlite3", "*/*")) }
+                        Spacer(Modifier.width(4.dp))
+                        HomeAction(if (refreshing) "Refreshing…" else "Refresh", Icons.Default.Refresh, iconsOnly, enabled = !refreshing) { refreshLibrary(coversOnly = false, quiet = false) }
                         Spacer(Modifier.width(6.dp))
-                        Button(onClick = { picker.launch(arrayOf("application/epub+zip", "application/pdf", "text/plain", "*/*")) }) {
-                            Icon(Icons.Default.Add, null)
-                            Spacer(Modifier.width(4.dp))
-                            Text("Import")
-                        }
+                        HomeAction("Import", Icons.Default.Add, iconsOnly, filled = true) { picker.launch(arrayOf("application/epub+zip", "application/pdf", "text/plain", "*/*")) }
                     }
                     Spacer(Modifier.height(8.dp))
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -594,8 +596,8 @@ fun SlimeReaderApp() {
                             }
                         }
                     } else {
-                        val canDrag = sortBy == "Manual" && !selectionMode
-                        val arranged = remember(shown) { mutableStateListOf<Book>().apply { addAll(shown) } }
+                        val canDrag = sortBy == "Manual" && !selectionMode && rearranging
+                        val arranged = remember(shown, rearrangeSession) { mutableStateListOf<Book>().apply { addAll(shown) } }
                         var dragging by remember { mutableStateOf(false) }
                         val haptic = LocalHapticFeedback.current
                         fun moveArranged(from: Int, to: Int) {
@@ -624,7 +626,6 @@ fun SlimeReaderApp() {
                         }
                         fun dragStopped() {
                             dragging = false
-                            saveOrder.value()
                         }
                         fun openOrSelect(book: Book) {
                             if (selectionMode) selectedBookIds = if (book.id in selectedBookIds) selectedBookIds - book.id else selectedBookIds + book.id
@@ -636,19 +637,24 @@ fun SlimeReaderApp() {
                                 CustomAccessibilityAction(label) {
                                     val from = arranged.indexOfFirst { it.id == book.id }
                                     moveArranged(from, from + step)
-                                    saveOrder.value()
                                     true
                                 }
                             }
                         }
-                        if (sortBy == "Manual") {
-                            Text(
-                                if (canDrag) "Hold a book, then drag to move it."
-                                else "Leave selection mode to move books.",
-                                fontSize = 12.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(bottom = 6.dp)
-                            )
+                        if (sortBy == "Manual" && !selectionMode) {
+                            if (!rearranging) {
+                                TextButton(onClick = { rearranging = true }) {
+                                    Icon(Icons.Default.SwapVert, null)
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Rearrange books")
+                                }
+                            } else {
+                                Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Text("Hold a book, then drag.", Modifier.weight(1f), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    TextButton(onClick = { rearranging = false; rearrangeSession++ }) { Text("Cancel") }
+                                    Button(onClick = { saveOrder.value(); rearranging = false }) { Text("Save order") }
+                                }
+                            }
                         }
                         if (grid) {
                         val gridState = rememberLazyGridState()
@@ -707,6 +713,8 @@ fun SlimeReaderApp() {
                     }
                     }
                 }
+            }
+            }
             }
         }
         if (showVocabulary) VocabularyDialog(database, onDismiss = { showVocabulary = false })
@@ -1457,6 +1465,19 @@ private fun mergeOrder(allIds: List<Long>, visibleIds: List<Long>): List<Long> {
 private fun inShelfOrder(books: List<Book>, savedIds: List<Long>?): List<Book> {
     val position = savedIds.orEmpty().withIndex().associate { it.value to it.index }
     return books.sortedWith(compareBy<Book> { position[it.id] ?: Int.MAX_VALUE }.thenBy { it.manualOrder })
+}
+
+// A home-screen action: icon and name, or just the icon when "icons only" is on.
+@Composable
+fun HomeAction(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, iconsOnly: Boolean, enabled: Boolean = true, filled: Boolean = false, onClick: () -> Unit) {
+    if (iconsOnly) {
+        if (filled) FilledIconButton(onClick = onClick, enabled = enabled) { Icon(icon, label) }
+        else OutlinedIconButton(onClick = onClick, enabled = enabled) { Icon(icon, label) }
+    } else {
+        val content: @Composable RowScope.() -> Unit = { Icon(icon, null); Spacer(Modifier.width(4.dp)); Text(label) }
+        if (filled) Button(onClick = onClick, enabled = enabled, content = content)
+        else OutlinedButton(onClick = onClick, enabled = enabled, content = content)
+    }
 }
 
 @Composable
