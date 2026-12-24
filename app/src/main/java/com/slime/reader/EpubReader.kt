@@ -46,6 +46,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Switch
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -271,7 +272,8 @@ private fun createEpubPreferences(
     margins: Float,
     alignment: String,
     verticalText: Boolean?,
-    verticalScroll: Boolean
+    verticalScroll: Boolean,
+    bookStyles: Boolean
 ): EpubPreferences = EpubPreferences(
     fontFamily = when (fontFamily) {
         "sans" -> ReadiumFontFamily.SANS_SERIF
@@ -289,7 +291,7 @@ private fun createEpubPreferences(
         else -> ReadiumTheme.LIGHT
     },
     // Preserve the EPUB's own layout CSS (especially vertical Japanese typography).
-    publisherStyles = true,
+    publisherStyles = bookStyles,
     verticalText = verticalText,
     scroll = verticalScroll
 )
@@ -352,7 +354,8 @@ fun EpubReader(book: Book, database: LibraryDatabase, onBack: () -> Unit, onRemo
     }
 
     var navigator by remember(book.id) { mutableStateOf<EpubNavigatorFragment?>(null) }
-    VolumeKeyPaging { forward -> navigator?.let { if (forward) it.goForward() else it.goBackward() } }
+    VolumeKeyPaging { forward -> navigator?.let { if (forward) it.goForward(PageTurn.animate) else it.goBackward(PageTurn.animate) } }
+    ApplyReaderScreenSettings()
     LaunchedEffect(navigator) {
         val reader = navigator ?: return@LaunchedEffect
         val taps = object : org.readium.r2.navigator.input.InputListener {
@@ -363,7 +366,7 @@ fun EpubReader(book: Book, database: LibraryDatabase, onBack: () -> Unit, onRemo
                 val rightToLeft = reader.overflow.value.readingProgression == org.readium.r2.navigator.preferences.ReadingProgression.RTL
                 // Tapping the right side normally goes forward, except in right-to-left text.
                 val forward = (side > 0) != rightToLeft != PageTurn.reverseTaps
-                return if (forward) reader.goForward() else reader.goBackward()
+                return if (forward) reader.goForward(PageTurn.animate) else reader.goBackward(PageTurn.animate)
             }
         }
         reader.addInputListener(taps)
@@ -384,9 +387,9 @@ fun EpubReader(book: Book, database: LibraryDatabase, onBack: () -> Unit, onRemo
         }
     }
 
-    LaunchedEffect(navigator, fontSize, fontFamily, theme, lineHeight, margins, alignment, verticalText, verticalScroll) {
+    LaunchedEffect(navigator, fontSize, fontFamily, theme, lineHeight, margins, alignment, verticalText, verticalScroll, PageTurn.bookStyles) {
         navigator?.submitPreferences(
-            createEpubPreferences(fontSize, fontFamily, theme, lineHeight, margins, alignment, verticalText.takeUnless { it == "auto" }?.toBoolean(), verticalScroll)
+            createEpubPreferences(fontSize, fontFamily, theme, lineHeight, margins, alignment, verticalText.takeUnless { it == "auto" }?.toBoolean(), verticalScroll, PageTurn.bookStyles)
         )
     }
 
@@ -538,7 +541,7 @@ fun EpubReader(book: Book, database: LibraryDatabase, onBack: () -> Unit, onRemo
                 activity.supportFragmentManager.fragmentFactory =
                     navigatorFactory.createFragmentFactory(
                         initialLocator = savedLocator,
-                        initialPreferences = createEpubPreferences(fontSize, fontFamily, theme, lineHeight, margins, alignment, verticalText.takeUnless { it == "auto" }?.toBoolean(), verticalScroll),
+                        initialPreferences = createEpubPreferences(fontSize, fontFamily, theme, lineHeight, margins, alignment, verticalText.takeUnless { it == "auto" }?.toBoolean(), verticalScroll, PageTurn.bookStyles),
                         listener = null,
                         configuration = EpubNavigatorFragment.Configuration(
                             selectionActionModeCallback = selectionCallback
@@ -546,7 +549,7 @@ fun EpubReader(book: Book, database: LibraryDatabase, onBack: () -> Unit, onRemo
                     )
                 // Pages are counted at the size the text has while the meter is showing.
                 var pageSize by remember(book.id) { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
-                val countKey = "${book.id}|$fontSize|$fontFamily|$lineHeight|$margins|$alignment|$verticalText|$verticalScroll|${pageSize.width}x${pageSize.height}"
+                val countKey = "${book.id}|$fontSize|$fontFamily|$lineHeight|$margins|$alignment|$verticalText|$verticalScroll|${PageTurn.bookStyles}|${pageSize.width}x${pageSize.height}"
                 val pageCounts = remember(countKey) {
                     mutableStateListOf<Int>().apply { addAll(loadPageCounts(context, countKey, publication.readingOrder.size)) }
                 }
@@ -559,7 +562,7 @@ fun EpubReader(book: Book, database: LibraryDatabase, onBack: () -> Unit, onRemo
                     androidx.compose.runtime.key(countKey) {
                         PageCounter(
                             publication,
-                            createEpubPreferences(fontSize, fontFamily, theme, lineHeight, margins, alignment, verticalText.takeUnless { it == "auto" }?.toBoolean(), verticalScroll),
+                            createEpubPreferences(fontSize, fontFamily, theme, lineHeight, margins, alignment, verticalText.takeUnless { it == "auto" }?.toBoolean(), verticalScroll, PageTurn.bookStyles),
                             pageCounts,
                             storeCounts,
                             with(density) { Modifier.requiredSize(pageSize.width.toDp(), pageSize.height.toDp()) }
@@ -669,8 +672,8 @@ fun EpubReader(book: Book, database: LibraryDatabase, onBack: () -> Unit, onRemo
                     }, valueRange = 0.7f..1.8f)
                     Text("Font family")
                     Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                        TextButton(onClick = { fontFamily = "serif"; readerSettings.epubFontFamily = fontFamily }) { Text("Serif") }
-                        TextButton(onClick = { fontFamily = "sans"; readerSettings.epubFontFamily = fontFamily }) { Text("Sans") }
+                        TextButton(onClick = { fontFamily = "serif"; readerSettings.epubFontFamily = fontFamily }) { Text("Serif (Mincho)") }
+                        TextButton(onClick = { fontFamily = "sans"; readerSettings.epubFontFamily = fontFamily }) { Text("Sans (Gothic)") }
                         TextButton(onClick = { fontFamily = "mono"; readerSettings.epubFontFamily = fontFamily }) { Text("Mono") }
                         TextButton(onClick = { fontFamily = "dyslexic"; readerSettings.epubFontFamily = fontFamily }) { Text("Dyslexic") }
                     }
@@ -679,6 +682,13 @@ fun EpubReader(book: Book, database: LibraryDatabase, onBack: () -> Unit, onRemo
                         TextButton(onClick = { theme = "light"; readerSettings.epubTheme = theme }) { Text("Light") }
                         TextButton(onClick = { theme = "sepia"; readerSettings.epubTheme = theme }) { Text("Sepia") }
                         TextButton(onClick = { theme = "dark"; readerSettings.epubTheme = theme }) { Text("Dark") }
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Use the book's own layout")
+                            Text("Keeps the publisher's spacing, which is best for Japanese novels. Turn off to use the spacing and alignment settings below.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Switch(checked = PageTurn.bookStyles, onCheckedChange = { PageTurn.chooseBookStyles(it) })
                     }
                     Text("Line spacing: ${String.format("%.1f", lineHeight)}")
                     Slider(value = lineHeight, onValueChange = {

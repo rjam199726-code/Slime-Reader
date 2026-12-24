@@ -1017,6 +1017,7 @@ fun TxtReader(book: Book, database: LibraryDatabase, onBack: () -> Unit) {
     var showAppearance by remember { mutableStateOf(false) }
     var showPageTurn by remember { mutableStateOf(false) }
     if (showPageTurn) PageTurnDialog { showPageTurn = false }
+    ApplyReaderScreenSettings()
     var showAnnotations by remember { mutableStateOf(false) }
     var showVocabulary by remember { mutableStateOf(false) }
     var showTranslation by remember { mutableStateOf(false) }
@@ -1317,6 +1318,7 @@ fun PdfReader(book: Book, database: LibraryDatabase, onBack: () -> Unit, onLocat
         if (forward && pageIndex < count - 1) pageIndex++ else if (!forward && pageIndex > 0) pageIndex--
     }
     VolumeKeyPaging { forward -> turnPdfPage(forward) }
+    ApplyReaderScreenSettings()
     if (showPageTurn) PageTurnDialog { showPageTurn = false }
     Column(Modifier.fillMaxSize()) {
         if (showReaderToolbar) Surface(shadowElevation = 2.dp) {

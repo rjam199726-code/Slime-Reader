@@ -652,11 +652,12 @@ private fun MangaDexChapterReaderScreen(
     val turnScope = rememberCoroutineScope()
     var showPageTurn by remember { mutableStateOf(false) }
     if (showPageTurn) PageTurnDialog { showPageTurn = false }
+    ApplyReaderScreenSettings()
     VolumeKeyPaging { forward ->
         turnScope.launch {
             if (pagedMode) {
                 val target = pagerState.currentPage + if (forward) 1 else -1
-                if (target in 0 until pages.size) pagerState.animateScrollToPage(target)
+                if (target in 0 until pages.size) { if (PageTurn.animate) pagerState.animateScrollToPage(target) else pagerState.scrollToPage(target) }
             } else {
                 pageListState.animateScrollBy((if (forward) 1f else -1f) * pageListState.layoutInfo.viewportSize.height * 0.9f)
             }
@@ -733,7 +734,7 @@ private fun MangaDexChapterReaderScreen(
                         // Right-to-left manga goes forward when the left side is tapped.
                         val forward = (side > 0) != rightToLeft
                         val target = pagerState.currentPage + if (forward) 1 else -1
-                        if (target in 0 until pages.size) turnScope.launch { pagerState.animateScrollToPage(target) }
+                        if (target in 0 until pages.size) turnScope.launch { if (PageTurn.animate) pagerState.animateScrollToPage(target) else pagerState.scrollToPage(target) }
                     }
                 }
             ) { index ->
