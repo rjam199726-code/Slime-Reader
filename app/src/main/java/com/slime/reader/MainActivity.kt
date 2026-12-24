@@ -167,6 +167,16 @@ fun SlimeReaderApp() {
     var showStats by remember { mutableStateOf(false) }
     var showVocabulary by remember { mutableStateOf(false) }
     var showMangaLibrary by remember { mutableStateOf(false) }
+    // Back steps out one level at a time and only leaves the app from the main library.
+    BackHandler(enabled = !showMangaLibrary && (selected != null || showStats || showVocabulary || selectionMode || activeCollectionId != null)) {
+        when {
+            selected != null -> selected = null
+            showStats -> showStats = false
+            showVocabulary -> showVocabulary = false
+            selectionMode -> { selectionMode = false; selectedBookIds = emptySet() }
+            else -> activeCollectionId = null
+        }
+    }
     var readingStats by remember { mutableStateOf(database.getReadingStats()) }
     var pendingRestoreUri by remember { mutableStateOf<Uri?>(null) }
 

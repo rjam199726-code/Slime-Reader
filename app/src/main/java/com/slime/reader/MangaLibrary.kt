@@ -392,6 +392,11 @@ fun MangaLibraryScreen(database: MangaDatabase, onBack: () -> Unit) {
     var importError by remember { mutableStateOf<String?>(null) }
     var importMessage by remember { mutableStateOf<String?>(null) }
     var readingChapter by remember { mutableStateOf<MangaChapterRecord?>(null) }
+    androidx.activity.compose.BackHandler {
+        if (readingChapter != null) readingChapter = null
+        else if (selected != null) selected = null
+        else onBack()
+    }
     var downloadingChapterId by remember { mutableStateOf<Long?>(null) }
     var downloadMessage by remember { mutableStateOf<String?>(null) }
     val context = androidx.compose.ui.platform.LocalContext.current
