@@ -263,6 +263,13 @@ private fun EpubPageMeter(
     )
 }
 
+// "vertical" forces vertical text, "horizontal" forces horizontal, and "auto" lets the book decide.
+private fun verticalTextChoice(choice: String): Boolean? = when (choice) {
+    "vertical" -> true
+    "horizontal" -> false
+    else -> null
+}
+
 @OptIn(ExperimentalReadiumApi::class)
 private fun createEpubPreferences(
     fontSize: Float,
@@ -316,6 +323,7 @@ fun EpubReader(book: Book, database: LibraryDatabase, onBack: () -> Unit, onRemo
     var margins by remember(book.id) { mutableFloatStateOf(readerSettings.epubMargins) }
     var alignment by remember(book.id) { mutableStateOf(readerSettings.epubAlignment) }
     var verticalText by remember(book.id) { mutableStateOf(readerSettings.epubVerticalText) }
+    var pageLayout by remember(book.id) { mutableStateOf(readerSettings.epubPageLayout) }
     var showAppearance by remember(book.id) { mutableStateOf(false) }
     var showPageTurn by remember(book.id) { mutableStateOf(false) }
     if (showPageTurn) PageTurnDialog { showPageTurn = false }
@@ -377,19 +385,12 @@ fun EpubReader(book: Book, database: LibraryDatabase, onBack: () -> Unit, onRemo
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     val publicationLanguages = loadResult?.publication?.metadata?.languages.orEmpty()
-    // Readium's CSS-column pagination cannot paginate vertical-rl text horizontally.
-    // For Japanese/Chinese auto-detection, use its fixed-viewport horizontal scrolling mode.
-    val verticalScroll = when (verticalText) {
-        "vertical" -> true
-        "horizontal" -> false
-        else -> publicationLanguages.any { language ->
-            language.substringBefore('-').lowercase() in setOf("ja", "zh")
-        }
-    }
+    // Pages are the default. Scrolling is kept as an option because paging vertical text is less proven.
+    val verticalScroll = pageLayout == "scroll"
 
     LaunchedEffect(navigator, fontSize, fontFamily, theme, lineHeight, margins, alignment, verticalText, verticalScroll, PageTurn.bookStyles) {
         navigator?.submitPreferences(
-            createEpubPreferences(fontSize, fontFamily, theme, lineHeight, margins, alignment, verticalText.takeUnless { it == "auto" }?.toBoolean(), verticalScroll, PageTurn.bookStyles)
+            createEpubPreferences(fontSize, fontFamily, theme, lineHeight, margins, alignment, verticalTextChoice(verticalText), verticalScroll, PageTurn.bookStyles)
         )
     }
 
@@ -541,7 +542,7 @@ fun EpubReader(book: Book, database: LibraryDatabase, onBack: () -> Unit, onRemo
                 activity.supportFragmentManager.fragmentFactory =
                     navigatorFactory.createFragmentFactory(
                         initialLocator = savedLocator,
-                        initialPreferences = createEpubPreferences(fontSize, fontFamily, theme, lineHeight, margins, alignment, verticalText.takeUnless { it == "auto" }?.toBoolean(), verticalScroll, PageTurn.bookStyles),
+                        initialPreferences = createEpubPreferences(fontSize, fontFamily, theme, lineHeight, margins, alignment, verticalTextChoice(verticalText), verticalScroll, PageTurn.bookStyles),
                         listener = null,
                         configuration = EpubNavigatorFragment.Configuration(
                             selectionActionModeCallback = selectionCallback
@@ -562,7 +563,7 @@ fun EpubReader(book: Book, database: LibraryDatabase, onBack: () -> Unit, onRemo
                     androidx.compose.runtime.key(countKey) {
                         PageCounter(
                             publication,
-                            createEpubPreferences(fontSize, fontFamily, theme, lineHeight, margins, alignment, verticalText.takeUnless { it == "auto" }?.toBoolean(), verticalScroll, PageTurn.bookStyles),
+                            createEpubPreferences(fontSize, fontFamily, theme, lineHeight, margins, alignment, verticalTextChoice(verticalText), verticalScroll, PageTurn.bookStyles),
                             pageCounts,
                             storeCounts,
                             with(density) { Modifier.requiredSize(pageSize.width.toDp(), pageSize.height.toDp()) }
@@ -700,6 +701,12 @@ fun EpubReader(book: Book, database: LibraryDatabase, onBack: () -> Unit, onRemo
                         margins = it
                         readerSettings.epubMargins = it
                     }, valueRange = 0.5f..2.0f)
+                    Text("Page layout")
+                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        TextButton(onClick = { pageLayout = "pages"; readerSettings.epubPageLayout = pageLayout }) { Text(if (pageLayout == "pages") "● Pages" else "Pages") }
+                        TextButton(onClick = { pageLayout = "scroll"; readerSettings.epubPageLayout = pageLayout }) { Text(if (pageLayout == "scroll") "● Scroll" else "Scroll") }
+                    }
+                    Text("Pages turn one screen at a time. If vertical text looks wrong in Pages, switch to Scroll.", fontSize = 12.sp)
                     Text("Writing direction")
                     Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                         TextButton(onClick = { verticalText = "auto"; readerSettings.epubVerticalText = verticalText }) { Text("Auto") }

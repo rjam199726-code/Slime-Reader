@@ -86,6 +86,11 @@ class ReaderSettings(context: Context) {
         get() = preferences.getString("epub_alignment", "start") ?: "start"
         set(value) { preferences.edit().putString("epub_alignment", value).apply() }
 
+    // "pages" turns the book page by page; "scroll" shows each chapter as one continuous strip.
+    var epubPageLayout: String
+        get() = preferences.getString("epub_page_layout", "pages") ?: "pages"
+        set(value) { preferences.edit().putString("epub_page_layout", value).apply() }
+
     var epubVerticalText: String
         get() = preferences.getString("epub_vertical_text", "auto") ?: "auto"
         set(value) { preferences.edit().putString("epub_vertical_text", value).apply() }
