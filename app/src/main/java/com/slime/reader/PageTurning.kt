@@ -53,6 +53,10 @@ object PageTurn {
     var bookStyles by mutableStateOf(true)
         private set
 
+    // Vertical text scrolls sideways. When true, it settles on whole pages after a swipe.
+    var snapPages by mutableStateOf(true)
+        private set
+
     // The open reader sets this so the volume buttons can turn its pages. True means forward.
     var keyHandler: ((Boolean) -> Unit)? = null
 
@@ -68,6 +72,7 @@ object PageTurn {
         brightness = saved.getFloat("brightness", -1f)
         lockRotation = saved.getBoolean("lock_rotation", false)
         bookStyles = saved.getBoolean("book_styles", true)
+        snapPages = saved.getBoolean("snap_pages", true)
     }
 
     fun chooseTapZones(value: Boolean) { tapZones = value; preferences?.edit()?.putBoolean("tap_zones", value)?.apply() }
@@ -77,6 +82,7 @@ object PageTurn {
     fun chooseTapWidth(value: Int) { tapWidth = value; preferences?.edit()?.putInt("tap_width", value)?.apply() }
     fun chooseBrightness(value: Float) { brightness = value; preferences?.edit()?.putFloat("brightness", value)?.apply() }
     fun chooseLockRotation(value: Boolean) { lockRotation = value; preferences?.edit()?.putBoolean("lock_rotation", value)?.apply() }
+    fun chooseSnapPages(value: Boolean) { snapPages = value; preferences?.edit()?.putBoolean("snap_pages", value)?.apply() }
     fun chooseBookStyles(value: Boolean) { bookStyles = value; preferences?.edit()?.putBoolean("book_styles", value)?.apply() }
 
     fun chooseMangaMode(value: String) { mangaMode = value; preferences?.edit()?.putString("manga_mode", value)?.apply() }
@@ -155,6 +161,7 @@ fun PageTurnDialog(onDismiss: () -> Unit) {
                 SwitchRow("Swap the tap sides", "Left goes forward and right goes back.", PageTurn.reverseTaps) { PageTurn.chooseReverseTaps(it) }
                 SwitchRow("Volume buttons", "Volume down is the next page, volume up is the previous page.", PageTurn.volumeKeys) { PageTurn.chooseVolumeKeys(it) }
                 SwitchRow("Animate page turns", "Slide when turning by tap or volume button. Swiping always follows your finger.", PageTurn.animate) { PageTurn.chooseAnimate(it) }
+                SwitchRow("Snap vertical text to pages", "After a swipe, vertical Japanese text settles on a whole page.", PageTurn.snapPages) { PageTurn.chooseSnapPages(it) }
                 Text("Size of the tap areas", style = MaterialTheme.typography.titleSmall)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     listOf("Narrow" to 20, "Normal" to 30, "Wide" to 40).forEach { (label, percent) ->

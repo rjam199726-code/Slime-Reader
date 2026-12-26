@@ -115,6 +115,40 @@ private fun flattenToc(links: List<Link>, depth: Int = 0): List<TocEntry> =
 
 // Measures the screen pages actually laid out for the current chapter. Works for swiped and
 // scrolled text, horizontal or vertical.
+// Readium shows vertical Japanese text as one scrolling strip per chapter, and its "next page" jumps to the
+// next chapter. These scripts add real pages: one turn moves exactly one screen, and swipes settle on a page.
+private fun turnScript(forward: Boolean, smooth: Boolean) =
+    "(function(forward,smooth){var e=document.scrollingElement;if(!e)return 'none';" +
+        "var v=getComputedStyle(document.documentElement).writingMode.indexOf('vertical')===0||getComputedStyle(document.body).writingMode.indexOf('vertical')===0;" +
+        "var size=v?window.innerWidth:window.innerHeight;var full=v?e.scrollWidth:e.scrollHeight;" +
+        "var at=Math.abs(v?window.scrollX:window.scrollY);var max=Math.max(0,full-size);" +
+        "if(forward&&at>=max-2)return 'end';if(!forward&&at<=2)return 'start';" +
+        "var page=at/size;var target=forward?Math.floor(page+0.02)+1:Math.ceil(page-0.02)-1;" +
+        "var pos=Math.min(Math.max(target*size,0),max);var o={behavior:smooth?'smooth':'auto'};" +
+        "if(v)o.left=-pos;else o.top=pos;window.scrollTo(o);return 'ok';})($forward,$smooth);"
+
+private const val SNAP_SCRIPT =
+    "(function(){if(window.__slimeSnap)return 'on';" +
+        "var v=getComputedStyle(document.documentElement).writingMode.indexOf('vertical')===0||getComputedStyle(document.body).writingMode.indexOf('vertical')===0;" +
+        "if(!v)return 'skip';window.__slimeSnap=true;var touching=false,timer=null;" +
+        "function snap(){if(touching)return;var e=document.scrollingElement,size=window.innerWidth,at=Math.abs(window.scrollX)," +
+        "max=Math.max(0,e.scrollWidth-size),near=Math.min(Math.round(at/size)*size,max);" +
+        "if(Math.abs(at-near)>2)window.scrollTo({left:-near,behavior:'smooth'});}" +
+        "function schedule(){clearTimeout(timer);timer=setTimeout(snap,140);}" +
+        "addEventListener('touchstart',function(){touching=true;clearTimeout(timer);},{passive:true});" +
+        "addEventListener('touchend',function(){touching=false;schedule();},{passive:true});" +
+        "addEventListener('touchcancel',function(){touching=false;schedule();},{passive:true});" +
+        "addEventListener('scroll',schedule,{passive:true});return 'installed';})();"
+
+// Turns one real page. At the end or start of a chapter it moves to the next or previous chapter.
+private suspend fun EpubNavigatorFragment.turnPage(forward: Boolean, animated: Boolean): Boolean {
+    if (settings.value.scroll) {
+        val result = runCatching { evaluateJavascript(turnScript(forward, animated)) }.getOrNull().orEmpty()
+        if (result.contains("ok")) return true
+    }
+    return if (forward) goForward(animated) else goBackward(animated)
+}
+
 private const val SCREEN_PAGE_SCRIPT =
     "(function(){var e=document.scrollingElement;if(!e)return null;" +
         "var across=e.scrollWidth>window.innerWidth+1;" +
@@ -362,7 +396,15 @@ fun EpubReader(book: Book, database: LibraryDatabase, onBack: () -> Unit, onRemo
     }
 
     var navigator by remember(book.id) { mutableStateOf<EpubNavigatorFragment?>(null) }
-    VolumeKeyPaging { forward -> navigator?.let { if (forward) it.goForward(PageTurn.animate) else it.goBackward(PageTurn.animate) } }
+    val pageTurnScope = rememberCoroutineScope()
+    VolumeKeyPaging { forward -> navigator?.let { nav -> pageTurnScope.launch { nav.turnPage(forward, PageTurn.animate) } } }
+    LaunchedEffect(navigator, PageTurn.snapPages) {
+        val reader = navigator ?: return@LaunchedEffect
+        while (PageTurn.snapPages) {
+            if (reader.settings.value.verticalText) runCatching { reader.evaluateJavascript(SNAP_SCRIPT) }
+            kotlinx.coroutines.delay(400)
+        }
+    }
     ApplyReaderScreenSettings()
     LaunchedEffect(navigator) {
         val reader = navigator ?: return@LaunchedEffect
@@ -374,7 +416,8 @@ fun EpubReader(book: Book, database: LibraryDatabase, onBack: () -> Unit, onRemo
                 val rightToLeft = reader.overflow.value.readingProgression == org.readium.r2.navigator.preferences.ReadingProgression.RTL
                 // Tapping the right side normally goes forward, except in right-to-left text.
                 val forward = (side > 0) != rightToLeft != PageTurn.reverseTaps
-                return if (forward) reader.goForward(PageTurn.animate) else reader.goBackward(PageTurn.animate)
+                pageTurnScope.launch { reader.turnPage(forward, PageTurn.animate) }
+                return true
             }
         }
         reader.addInputListener(taps)
@@ -706,7 +749,7 @@ fun EpubReader(book: Book, database: LibraryDatabase, onBack: () -> Unit, onRemo
                         TextButton(onClick = { pageLayout = "pages"; readerSettings.epubPageLayout = pageLayout }) { Text(if (pageLayout == "pages") "● Pages" else "Pages") }
                         TextButton(onClick = { pageLayout = "scroll"; readerSettings.epubPageLayout = pageLayout }) { Text(if (pageLayout == "scroll") "● Scroll" else "Scroll") }
                     }
-                    Text("Pages turn one screen at a time. If vertical text looks wrong in Pages, switch to Scroll.", fontSize = 12.sp)
+                    Text("This applies to horizontal books. Vertical Japanese text always scrolls, and Slime Reader splits it into pages for you.", fontSize = 12.sp)
                     Text("Writing direction")
                     Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                         TextButton(onClick = { verticalText = "auto"; readerSettings.epubVerticalText = verticalText }) { Text("Auto") }
