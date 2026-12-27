@@ -138,6 +138,7 @@ fun SlimeReaderApp() {
     var bookToRemove by remember { mutableStateOf<Book?>(null) }
     var query by remember { mutableStateOf("") }
     val readerSettings = remember { ReaderSettings(context) }
+    var showIconPicker by remember { mutableStateOf(false) }
     var grid by remember { mutableStateOf(readerSettings.gridLayout) }
     var dark by remember { mutableStateOf(readerSettings.darkTheme) }
     var themeColor by remember { mutableStateOf(readerSettings.themeColor) }
@@ -449,6 +450,8 @@ fun SlimeReaderApp() {
                         Spacer(Modifier.width(4.dp))
                         HomeAction("Manga", Icons.Default.MenuBook, iconsOnly) { showMangaLibrary = true }
                         Spacer(Modifier.width(4.dp))
+                        HomeAction("App icon", Icons.Default.Face, iconsOnly) { showIconPicker = true }
+                        Spacer(Modifier.width(4.dp))
                         HomeAction("Folder", Icons.Default.FolderOpen, iconsOnly) { folderPicker.launch(null) }
                         Spacer(Modifier.width(4.dp))
                         HomeAction("Backup", Icons.Default.SaveAlt, iconsOnly) { backupExporter.launch("slime-reader-backup.db") }
@@ -745,6 +748,8 @@ fun SlimeReaderApp() {
             dismissButton = { TextButton(onClick = { pendingRestoreUri = null }) { Text("Cancel") } }
         )
     }
+
+    if (showIconPicker) AppIconDialog(onDismiss = { showIconPicker = false })
 
     if (showThemePicker) ThemeColorDialog(
             selected = themeColor,
